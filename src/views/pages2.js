@@ -1,5 +1,5 @@
 import { esc, money, fmtDate, fmtDateTime } from '../util.js';
-import { layout, card, stat, table, statusBadge, t, csrfField, select, badge } from './layout.js';
+import { layout, card, stat, table, statusBadge, t, csrfField, select, badge, printHead } from './layout.js';
 
 export function menuPage(ctx, { categories, items, cat, addons = [] }) {
   const lang = ctx.lang;
@@ -209,7 +209,10 @@ export function countPage(ctx, { warehouses, items, selectedWh }) {
     <div class="row"><div class="field"><label>${t(lang, 'المخزن', 'Warehouse')}</label>${select('warehouse_id', warehouses.map((w) => ({ value: w.id, label: w.name })), selectedWh)}</div>
       <div class="field"><label>${t(lang, 'ملاحظة', 'Note')}</label><input name="note"></div></div>
     <table><thead><tr><th>${t(lang, 'الصنف', 'Item')}</th><th>${t(lang, 'الرصيد بالنظام', 'System qty')}</th><th>${t(lang, 'العدّ', 'Counted')}</th></tr></thead><tbody>${rows}</tbody></table>
-    <button class="btn" style="margin-top:.6rem">${t(lang, 'اقفل الجرد وعدّل الفروق', 'Close count & post differences')}</button>
+    <div class="actions" style="margin-top:.6rem">
+      <button class="btn">${t(lang, 'اقفل الجرد وعدّل الفروق', 'Close count & post differences')}</button>
+      <a class="btn ghost" href="/stock/count/sheet?wh=${selectedWh}" target="_blank">${t(lang, 'اطبع ورقة جرد', 'Print a count sheet')}</a>
+    </div>
   </form>`));
 }
 
@@ -271,6 +274,7 @@ export function purchasePage(ctx, { purchase, lines, supplierName }) {
     <div class="actions" style="margin-top:.7rem">
       ${purchase.status === 'ordered' ? `<form method="post" action="/purchases/${purchase.id}/receive">${csrfField(ctx)}<button class="btn">${t(lang, 'استلمت البضاعة', 'Receive goods')}</button></form>
       <form method="post" action="/purchases/${purchase.id}/cancel">${csrfField(ctx)}<button class="btn ghost" data-confirm="${t(lang, 'متأكد؟', 'Sure?')}">${t(lang, 'إلغاء', 'Cancel')}</button></form>` : ''}
+      <a class="btn ghost" href="/purchases/${purchase.id}/print" target="_blank">${t(lang, 'طباعة الأمر', 'Print the order')}</a>
       <a class="btn ghost" href="/purchases">${t(lang, 'كل المشتريات', 'All purchases')}</a>
     </div>`));
 }
@@ -313,4 +317,60 @@ export function supplierPage(ctx, { supplier, purchases, payments, balance, agin
       ${card(t(lang, 'أوامر الشراء', 'Purchases'), table([t(lang, 'رقم', 'No.'), t(lang, 'التاريخ', 'Date'), t(lang, 'الإجمالي', 'Total'), t(lang, 'الحالة', 'Status')], pRows, { empty: '-' }))}
       ${card(t(lang, 'المدفوعات', 'Payments'), table([t(lang, 'التاريخ', 'Date'), t(lang, 'المبلغ', 'Amount'), t(lang, 'الطريقة', 'Method'), t(lang, 'ملاحظة', 'Note')], payRows, { empty: '-' }))}
     </div>`);
+}
+
+// A purchase order the buyer can print or send to the supplier: what was
+// ordered, at what cost, and what it comes to. No prices hidden behind a login.
+export function purchasePrintPage(ctx, { purchase, lines, supplier }) {
+  const lang = ctx.lang;
+  const tn = ctx.tenant;
+  const rows = lines.map((l) => `<tr>
+    <td>${esc(l.item_name)}</td>
+    <td class="num">${l.qty} ${esc(l.unit)}</td>
+    <td class="num">${money(l.unit_cost_cents)}</td>
+    <td class="num">${money(l.line_total_cents)}</td></tr>`).join('');
+  return layout(ctx, `${t(lang, 'أمر شراء', 'Purchase order')} ${purchase.number}`, `
+    <div class="receipt" style="max-width:720px;margin:0 auto">
+      ${printHead(ctx, t(lang, 'أمر شراء', 'Purchase order'), `${purchase.number} · ${fmtDate(purchase.order_date)}`)}
+      <div class="r-line"><span>${t(lang, 'المورد', 'Supplier')}</span><span>${esc(supplier?.name || '')}</span></div>
+      ${supplier?.phone ? `<div class="r-line"><span>${t(lang, 'التليفون', 'Phone')}</span><span dir="ltr">${esc(supplier.phone)}</span></div>` : ''}
+      <div class="r-line"><span>${t(lang, 'الحالة', 'Status')}</span><span>${esc(purchase.status === 'received' ? t(lang, 'تم الاستلام', 'Received') : purchase.status === 'canceled' ? t(lang, 'ملغي', 'Canceled') : t(lang, 'أمر شراء', 'Ordered'))}</span></div>
+      <div class="r-sep"></div>
+      <table><thead><tr>
+        <th>${t(lang, 'الصنف', 'Item')}</th><th class="num">${t(lang, 'الكمية', 'Qty')}</th>
+        <th class="num">${t(lang, 'سعر الوحدة', 'Unit cost')}</th><th class="num">${t(lang, 'الإجمالي', 'Line total')}</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+      <div class="r-sep"></div>
+      <div class="r-line"><span>${t(lang, 'الإجمالي قبل الضريبة', 'Subtotal')}</span><span>${money(purchase.total_cents - purchase.tax_cents)}</span></div>
+      <div class="r-line"><span>${t(lang, 'ضريبة', 'VAT')}</span><span>${money(purchase.tax_cents)}</span></div>
+      <div class="r-line"><strong>${t(lang, 'الإجمالي', 'Total')}</strong><strong>${money(purchase.total_cents)}</strong></div>
+      ${purchase.note ? `<div class="r-sep"></div><div class="small">${esc(purchase.note)}</div>` : ''}
+      <div class="r-sep"></div>
+      <div class="small muted" style="text-align:center">${esc(tn.name)}${tn.tax_number ? ` · ${t(lang, 'رقم ضريبي', 'Tax No')} ${esc(tn.tax_number)}` : ''}</div>
+      <div style="text-align:center;margin-top:8px"><button class="btn sm no-print" data-print>${t(lang, 'طباعة', 'Print')}</button></div>
+    </div>`, { print: true });
+}
+
+// A count sheet: every item with its system quantity blank next to it, so the
+// storekeeper can walk the shelves with paper and type the counts in after.
+export function countSheetPage(ctx, { warehouse, items, date }) {
+  const lang = ctx.lang;
+  const rows = items.map((i) => `<tr>
+    <td>${esc(i.name)}</td>
+    <td>${esc(i.sku || '')}</td>
+    <td class="num">${esc(i.unit)}</td>
+    <td class="num">${Number(i.qty || 0)}</td>
+    <td style="width:110px"></td>
+    <td style="width:90px"></td></tr>`).join('');
+  return layout(ctx, t(lang, 'ورقة جرد', 'Count sheet'), `
+    <div class="receipt" style="max-width:760px;margin:0 auto">
+      ${printHead(ctx, t(lang, 'ورقة جرد', 'Stock count sheet'), `${warehouse?.name || ''} · ${date}`)}
+      <table><thead><tr>
+        <th>${t(lang, 'الصنف', 'Item')}</th><th>${t(lang, 'الكود', 'SKU')}</th>
+        <th class="num">${t(lang, 'الوحدة', 'Unit')}</th><th class="num">${t(lang, 'رصيد النظام', 'System')}</th>
+        <th>${t(lang, 'العدّ الفعلي', 'Counted')}</th><th>${t(lang, 'الفرق', 'Diff')}</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+      <div class="small muted" style="margin-top:.6rem">${t(lang, 'امشي على الرفوف واكتب العدّ الفعلي، وبعدها دخل الجرد من شاشة الجرد عشان النظام يحسب الفرق ويظبط الأرصدة.', 'Walk the shelves and write the physical count, then enter the count in the app so the system computes the difference and adjusts the balances.')}</div>
+      <div style="text-align:center;margin-top:8px"><button class="btn sm no-print" data-print>${t(lang, 'طباعة', 'Print')}</button></div>
+    </div>`, { print: true });
 }

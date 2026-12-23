@@ -53,11 +53,14 @@ export function dashboardPage(ctx, a) {
     ${stat(tr('مستحق للموردين', 'Owed to suppliers'), m(a.suppliers.payables), `${tr('أكبر من ٩٠ يوم', 'over 90d')}: ${m(a.suppliers.aging.b90p)}`, a.suppliers.payables ? 'warn' : '')}
     ${stat(tr('مستحق من العملاء', 'Owed by customers'), m(a.customers.receivables), `${a.customers.top.length} ${tr('عميل', 'customers')}`)}
     ${stat(tr('قيمة المخزون', 'Stock value'), m(a.stock.value), `${a.stock.low.length} ${tr('تحت الحد', 'low')} · ${a.stock.deadCount} ${tr('بائر', 'dead')}`, a.stock.negative.length ? 'bad' : '')}
+    ${stat(tr('حجوزات النهاردة', "Today's bookings"), String(a.bookings.today.n), `${a.bookings.today.guests} ${tr('فرد', 'guests')} · ${a.bookings.seated} ${tr('قاعد', 'seated')}${a.bookings.noShows ? ` · ${a.bookings.noShows} ${tr('مجاش', 'no-show')}` : ''}`, a.bookings.noShows ? 'warn' : '')}
+    ${stat(tr('مستنيين على الباب', 'Waiting at the door'), String(a.bookings.waiting), `${a.bookings.waitingGuests} ${tr('فرد', 'guests')}`, a.bookings.waiting > 0 ? 'warn' : '')}
     ${stat(tr('طلبات مفتوحة', 'Open orders'), String(a.openOrders.length), a.openOrders.length ? `${tr('أقدم طلب', 'oldest')} ${a.openOrders[0].minutes} ${tr('دقيقة', 'min')}` : tr('مفيش', 'none'), a.openOrders.some((o) => o.minutes > 120) ? 'warn' : '')}
   </div>`;
 
   const quick = `<div class="actions">
     ${can(ctx.user.role, 'pos.use') ? `<a class="btn" href="/pos">${tr('كاشير جديد', 'New order')}</a>` : ''}
+    ${can(ctx.user.role, 'tables.manage') ? `<a class="btn ghost" href="/reservations">${tr('الحجوزات والانتظار', 'Bookings & waitlist')}</a>` : ''}
     ${can(ctx.user.role, 'kds.use') ? `<a class="btn ghost" href="/kitchen">${tr('شاشة المطبخ', 'Kitchen')}</a>` : ''}
     ${canAny(ctx.user.role, ['shifts.manage']) ? `<a class="btn ghost" href="/shifts">${tr('الورديات', 'Shifts')}</a>` : ''}
     ${can(ctx.user.role, 'reports.daily') ? `<a class="btn ghost" href="/reports">${tr('التقارير', 'Reports')}</a>` : ''}

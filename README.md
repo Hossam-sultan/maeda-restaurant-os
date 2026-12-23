@@ -118,6 +118,10 @@ Change every one of these before any real use (Users page, or Settings).
 **Reports**
 Fourteen reports: daily sales, items and margin, categories, channels, payment methods, peak hours, staff performance, stock and valuation, waste, supplier payables, customer receivables, expenses, VAT, profit and loss. Every report exports CSV.
 
+**Printables**
+- A purchase order prints as a clean sheet for the supplier: number, date, supplier and phone, lines with unit costs, subtotal, VAT and total, with the restaurant's tax number at the foot.
+- A count sheet prints for a warehouse: every item with its unit and system quantity, plus blank "counted" and "difference" columns to walk the shelves with.
+
 **Data library** (`/library`)
 Nineteen reports written in plain Arabic and English, each with the SQL that actually runs on the database, a T-SQL twin for an accountant on SQL Server, what question it answers, and who may run it. Execution is limited to a single read-only statement over the stored queries.
 
@@ -133,6 +137,9 @@ A page drawing every part and how they connect (customer → order → kitchen �
 - A session idle past the limit (15 minutes by default, set in Settings, 0 turns it off) is locked.
 - The lock is enforced on the server: the next request goes to a lock page asking for that user's own password, then returns them to the page they wanted.
 - This is what stops someone else using an unattended till.
+
+**Dashboard**
+- Today's sales, period sales against the previous period, orders and items, the expected drawer, food cost, net profit, supplier payables with ageing, customer receivables, stock value, open orders, today's bookings with seated and no-show counts, and who is waiting at the door. Every tile links through to the page behind it.
 
 **Administration**
 - Eight roles with permissions enforced on the server, not hidden in the interface: owner, manager, cashier, waiter, kitchen, storekeeper, accountant, customer.

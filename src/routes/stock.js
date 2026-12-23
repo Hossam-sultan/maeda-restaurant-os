@@ -5,6 +5,7 @@ import * as purchasing from '../services/purchasing.js';
 import {
   menuPage, menuItemPage, stockPage, movesPage, transferPage, countPage, wastePage,
   purchasesPage, purchaseNewPage, purchasePage, suppliersPage, supplierPage,
+  purchasePrintPage, countSheetPage,
 } from '../views/pages2.js';
 import { layout } from '../views/layout.js';
 
@@ -183,6 +184,23 @@ export default [
     },
   },
   {
+    method: 'GET', path: '/stock/count/sheet', perm: 'counts.manage',
+    handler: (ctx) => {
+      const whId = Number(ctx.query.get('wh') || ctx.db.get("SELECT id FROM warehouses WHERE tenant_id = ? ORDER BY id LIMIT 1", ctx.tenant.id)?.id);
+      const warehouse = ctx.db.get('SELECT * FROM warehouses WHERE id = ? AND tenant_id = ?', whId, ctx.tenant.id);
+      const items = ctx.db.all(
+        `SELECT s.id, s.name, s.unit, s.sku, COALESCE(sl.qty,0) AS qty
+           FROM stock_items s
+           LEFT JOIN stock_levels sl ON sl.stock_item_id = s.id AND sl.warehouse_id = ?
+          WHERE s.tenant_id = ? AND s.active = 1 ORDER BY s.name`, whId, ctx.tenant.id);
+      return {
+        html: countSheetPage(ctx, {
+          warehouse, items, date: localDate(new Date().toISOString(), ctx.tenant.timezone),
+        }),
+      };
+    },
+  },
+  {
     method: 'POST', path: '/stock/count', perm: 'counts.manage',
     handler: (ctx) => {
       const lines = Object.entries(ctx.body)
@@ -248,6 +266,15 @@ export default [
       if (!p) return { html: 'not found', status: 404 };
       const sup = ctx.db.get('SELECT * FROM suppliers WHERE id = ?', p.supplier_id);
       return { html: purchasePage(ctx, { purchase: p, lines: purchasing.purchaseLines(ctx.db, p.id), supplierName: sup?.name || '' }) };
+    },
+  },
+  {
+    method: 'GET', path: '/purchases/:id/print', perm: 'purchases.view',
+    handler: (ctx) => {
+      const p = ctx.db.get('SELECT * FROM purchases WHERE id = ? AND tenant_id = ?', Number(ctx.params.id), ctx.tenant.id);
+      if (!p) return { html: 'not found', status: 404 };
+      const supplier = ctx.db.get('SELECT * FROM suppliers WHERE id = ?', p.supplier_id);
+      return { html: purchasePrintPage(ctx, { purchase: p, lines: purchasing.purchaseLines(ctx.db, p.id), supplier }) };
     },
   },
   {

@@ -187,6 +187,16 @@ export function analytics(db, tenant, { branchId = null, days = 30 } = {}) {
       serviceMinutes: avgServiceMinutes(db, tenant.id, today, today, branchId),
     },
     openOrders: open,
+    bookings: {
+      today: db.get(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(party_size),0) AS guests FROM reservations
+          WHERE tenant_id = ? AND date = ? AND status != 'cancelled'`, tenant.id, today,
+      ),
+      seated: db.get("SELECT COUNT(*) AS n FROM reservations WHERE tenant_id = ? AND date = ? AND status = 'seated'", tenant.id, today).n,
+      noShows: db.get("SELECT COUNT(*) AS n FROM reservations WHERE tenant_id = ? AND date = ? AND status = 'no_show'", tenant.id, today).n,
+      waiting: db.get("SELECT COUNT(*) AS n FROM waitlist WHERE tenant_id = ? AND status = 'waiting'", tenant.id).n,
+      waitingGuests: db.get("SELECT COALESCE(SUM(party_size),0) AS n FROM waitlist WHERE tenant_id = ? AND status = 'waiting'", tenant.id).n,
+    },
     stock: { value: stockValue.total, low, deadCount: dead.length, deadValue, wasteCost, negative },
     suppliers: { payables, aging: agingTotals, top: supplierRows.slice(0, 4) },
     customers: { receivables, top: debtors.slice(0, 4), overLimit },
