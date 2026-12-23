@@ -210,3 +210,44 @@ test('a library report runs and can be exported', async () => {
     assert.match(csv.text, /day/);
   } finally { server.close(); }
 });
+
+test('hostile query parameters on every GET page never produce a server error', async () => {
+  const coreRoutes = (await import('../src/routes/core.js')).default;
+  const stockRoutes = (await import('../src/routes/stock.js')).default;
+  const adminRoutes = (await import('../src/routes/admin.js')).default;
+  const { seed } = await import('../src/seed.js');
+  const { createApp } = await import('../src/server.js');
+  const db = testDb();
+  seed(db);
+  const server = createApp({ db, log: false });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const routes = [...coreRoutes, ...stockRoutes, ...adminRoutes].filter((r) => r.method === 'GET');
+  try {
+    let res = await fetch(`${base}/login`);
+    const jar = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+    const csrf = (await res.text()).match(/name="_csrf" value="([^"]+)"/)[1];
+    res = await fetch(`${base}/login`, {
+      method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: jar.join('; ') },
+      body: new URLSearchParams({ email: 'owner@zeitoun.local', password: 'owner1234', _csrf: csrf }),
+    });
+    const cookie = [...jar, ...res.headers.getSetCookie().map((c) => c.split(';')[0])].join('; ');
+    const junk = ['?date=9999-99-99', '?start=nope', '?cat=abc', '?wh=999999', '?from=bad&to=bad', '?id=abc', '?seat=99999'];
+    const failures = [];
+    for (const route of routes) {
+      if (route.path.startsWith('/portal')) continue;
+      const path = route.path
+        .replace(':token', 'x').replace(':name', 'sales')
+        .replace(/:[a-z_]+/g, '1');
+      for (const q of junk) {
+        const r = await fetch(`${base}${path}${q}`, { headers: { cookie }, redirect: 'manual' });
+        const body = await r.text();
+        if (r.status >= 500 || /class="flash err"/.test(body)) failures.push(`${path}${q} → ${r.status}`);
+      }
+    }
+    assert.deepEqual(failures, [], `pages that broke on junk input: ${failures.join(', ')}`);
+  } finally {
+    server.close();
+  }
+});

@@ -1,4 +1,4 @@
-import { parseMoney, parseQty, localDate, addDays, toCsv, money } from '../util.js';
+import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate } from '../util.js';
 import { createUser, setRole, ROLES, can } from '../auth.js';
 import * as customersSvc from '../services/customers.js';
 import * as expensesSvc from '../services/expenses.js';
@@ -418,7 +418,7 @@ export default [
     method: 'GET', path: '/reservations', perm: 'tables.manage',
     handler: (ctx) => {
       const today = localDate(new Date().toISOString(), ctx.tenant.timezone);
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('date') || '') ? ctx.query.get('date') : today;
+      const date = isDate(ctx.query.get('date')) ? ctx.query.get('date') : today;
       return {
         html: reservationsPage(ctx, {
           date, today,
@@ -490,7 +490,7 @@ export default [
     method: 'GET', path: '/rota', perm: 'shifts.view',
     handler: (ctx) => {
       const today = localDate(new Date().toISOString(), ctx.tenant.timezone);
-      const start = rota.weekStart(ctx.query.get('start') || today);
+      const start = rota.weekStart(isDate(ctx.query.get('start')) ? ctx.query.get('start') : today);
       const days = rota.weekDays(start);
       const entries = rota.entriesBetween(ctx.db, ctx.tenant.id, days[0], days[6]);
       return {

@@ -27,6 +27,16 @@ export function localHour(iso, tz = DEFAULT_TZ) {
   return Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
 }
 
+// A date string is only usable if it is a real calendar day: 2026-02-30 passes
+// the shape test but not this one, and addDays() would then produce Invalid Date.
+export function isDate(value) {
+  const str = String(value || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+  const d = new Date(`${str}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return false;
+  return d.toISOString().slice(0, 10) === str;
+}
+
 export function addDays(dateStr, days) {
   const d = new Date(dateStr + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + days);

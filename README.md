@@ -229,10 +229,13 @@ The app runs on the restaurant's own network (a laptop or mini PC): cashier, tab
 
 ## Tests
 
+The suite includes a pass that hits every GET page with hostile query parameters (an impossible date, a non-numeric id, an out-of-range seat) and fails if any page returns a server error or an error banner. That is the check that keeps a public demo from breaking in a stranger's hands.
+
+
 ```bash
 npm install          # once, development only (Tailwind CLI)
 npm run build:css    # rebuilds public/tailwind.css
-npm test             # 81 tests: order accounting, stock, purchasing, drawer, permissions, CSRF, QR, rota, bookings, e-invoice, demo mode
+npm test             # 84 tests: order accounting, stock, purchasing, drawer, permissions, CSRF, QR, rota, bookings, e-invoice, demo mode
 ```
 
 ## What still needs work before selling to customers, honestly
