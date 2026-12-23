@@ -12,6 +12,7 @@ export function menuPage(ctx, { categories, items, cat, addons = [] }) {
     esc(i.station),
     `<a class="btn sm ghost" href="/menu/${i.id}">${t(lang, 'تعديل', 'Edit')}</a>`,
   ]);
+  const priceLink = `<div class="actions"><a class="btn ghost" href="/menu/prices">${t(lang, 'أسعار المنيو وتغيير جماعي', 'Menu prices & bulk change')}</a></div>`;
   const newItem = `<form method="post" action="/menu/item" class="row">
     ${csrfField(ctx)}
     <div class="field"><label>${t(lang, 'الاسم', 'Name')}</label><input name="name" required></div>
@@ -31,6 +32,7 @@ export function menuPage(ctx, { categories, items, cat, addons = [] }) {
   </form>`;
   const addonRows = addons.map((a) => [esc(a.name), money(a.price_cents), esc(a.stock_item_name || '-')]);
   return layout(ctx, t(lang, 'المنيو', 'Menu'), `
+    ${priceLink}
     ${card(t(lang, 'أصناف المنيو', 'Menu items'), table(
       [t(lang, 'الصنف', 'Item'), t(lang, 'التصنيف', 'Category'), t(lang, 'السعر', 'Price'), t(lang, 'تكلفة الوصفة', 'Recipe cost'), t(lang, 'هامش', 'Margin'), t(lang, 'المحطة', 'Station'), ''],
       rows, { empty: t(lang, 'مفيش أصناف', 'No items yet') },
@@ -373,4 +375,38 @@ export function countSheetPage(ctx, { warehouse, items, date }) {
       <div class="small muted" style="margin-top:.6rem">${t(lang, 'امشي على الرفوف واكتب العدّ الفعلي، وبعدها دخل الجرد من شاشة الجرد عشان النظام يحسب الفرق ويظبط الأرصدة.', 'Walk the shelves and write the physical count, then enter the count in the app so the system computes the difference and adjusts the balances.')}</div>
       <div style="text-align:center;margin-top:8px"><button class="btn sm no-print" data-print>${t(lang, 'طباعة', 'Print')}</button></div>
     </div>`, { print: true });
+}
+
+export function pricesPage(ctx, { categories, items, cat, lastChange = null }) {
+  const lang = ctx.lang;
+  const catOptions = categories.map((c) => ({ value: c.id, label: lang === 'en' && c.name_en ? c.name_en : c.name }));
+  const rows = items.map((i) => `<tr>
+    <td>${esc(lang === 'en' && i.name_en ? i.name_en : i.name)}</td>
+    <td>${esc(lang === 'en' && i.category_name_en ? i.category_name_en : (i.category_name || '-'))}</td>
+    <td class="num">${money(i.price_cents)}</td>
+    <td class="num">${i.recipe_lines ? money(i.recipe_cost_cents) : '—'}</td>
+    <td class="num">${i.recipe_lines && i.price_cents ? `${Math.round(((i.price_cents - i.recipe_cost_cents) / i.price_cents) * 100)}%` : '—'}</td>
+    <td><input name="price_${i.id}" value="${(i.price_cents / 100).toFixed(2)}" dir="ltr" style="width:100px"></td>
+  </tr>`).join('');
+  return layout(ctx, t(lang, 'أسعار المنيو', 'Menu prices'), `
+    ${lastChange && lastChange.length ? `<div class="alerts"><div class="alert ok">${t(lang, 'آخر تغيير', 'Last change')}: ${lastChange.map((c) => `${esc(c.name)} ${money(c.from)} → ${money(c.to)}`).join(' · ')}</div></div>` : ''}
+    ${card(t(lang, 'تغيير جماعي بالنسبة', 'Bulk change by percentage'), `<form method="post" action="/menu/prices/category" class="row">${csrfField(ctx)}
+      <div class="field"><label>${t(lang, 'التصنيف', 'Category')}</label>${select('category_id', catOptions, cat || '')}</div>
+      <div class="field small"><label>${t(lang, 'نسبة %', 'Percent %')}</label><input name="percent" value="10" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'تقريب لأقرب', 'Round to')}</label><input name="round_to" value="1" dir="ltr"></div>
+      <button class="btn">${t(lang, 'طبّق', 'Apply')}</button>
+    </form>
+    <p class="small muted">${t(lang, 'مثال: ١٠ في التصنيف كله يرفع كل أسعاره ١٠٪، والتقريب بيخلي الأرقام تبقى ٤٥ و٥٠ مش ٤٤.٧٥. كل تغيير بيتسجل باسم اللي عمله.', 'Example: 10 raises every price in the category by 10%, and rounding keeps figures like 45 and 50 instead of 44.75. Every change is logged against whoever made it.')}</p>`)}
+
+    ${card(t(lang, 'الأسعار الحالية', 'Current prices'), `<form method="post" action="/menu/prices">
+      ${csrfField(ctx)}
+      <table><thead><tr>
+        <th>${t(lang, 'الصنف', 'Item')}</th><th>${t(lang, 'التصنيف', 'Category')}</th>
+        <th class="num">${t(lang, 'السعر', 'Price')}</th><th class="num">${t(lang, 'التكلفة', 'Cost')}</th>
+        <th class="num">${t(lang, 'الهامش', 'Margin')}</th><th>${t(lang, 'السعر الجديد', 'New price')}</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+      <button class="btn" style="margin-top:.6rem">${t(lang, 'احفظ الأسعار المعدّلة', 'Save the edited prices')}</button>
+    </form>
+    <p class="small muted">${t(lang, 'سيب السعر زي ما هو لو مش عايز تغيّره. الأصناف اللي عندها أحجام بتتغير من صفحة الصنف نفسه.', 'Leave a price as it is to keep it. Items with sizes are priced on the item page itself.')}</p>`)}
+  `);
 }

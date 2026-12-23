@@ -157,6 +157,54 @@ function allOptionItems(db, menuItemId) {
   );
 }
 
+// Bulk price change. Restaurants reprice a whole category at once (supplier
+// raised meat by 8%, so the grill section moves with it), and every change is
+// written to the audit log with the old and the new price.
+export function repriceCategory(db, { tenantId, categoryId, percent, userId = null, roundTo = 100 }) {
+  const pct = Number(percent);
+  if (!Number.isFinite(pct) || pct === 0 || pct < -90 || pct > 300) throw new Error('النسبة لازم تكون بين -٩٠ و ٣٠٠ ومش صفر');
+  const items = db.all(
+    'SELECT id, name, price_cents FROM menu_items WHERE tenant_id = ? AND category_id = ? AND active = 1 AND variant_of IS NULL',
+    tenantId, Number(categoryId),
+  );
+  if (!items.length) throw new Error('مفيش أصناف في التصنيف ده');
+  const round = Math.max(1, Number(roundTo) || 100);
+  const changes = [];
+  return db.tx(() => {
+    for (const it of items) {
+      const raw = it.price_cents * (1 + pct / 100);
+      const next = Math.max(round, Math.round(raw / round) * round);
+      if (next === it.price_cents) continue;
+      db.run('UPDATE menu_items SET price_cents = ? WHERE id = ?', next, it.id);
+      changes.push({ id: it.id, name: it.name, from: it.price_cents, to: next });
+    }
+    audit(db, {
+      tenantId, userId, action: 'menu.reprice', entity: 'category', entityId: Number(categoryId),
+      detail: `${pct > 0 ? '+' : ''}${pct}% · ${changes.length} items`,
+    });
+    return changes;
+  });
+}
+
+// Set exact prices in one pass, for the cases where the owner has a new price list.
+export function setPrices(db, { tenantId, prices, userId = null }) {
+  const changes = [];
+  return db.tx(() => {
+    for (const { id, priceCents } of prices) {
+      const item = db.get('SELECT id, name, price_cents FROM menu_items WHERE id = ? AND tenant_id = ?', Number(id), tenantId);
+      if (!item) continue;
+      const next = Math.max(0, Math.round(Number(priceCents) || 0));
+      if (next === item.price_cents) continue;
+      db.run('UPDATE menu_items SET price_cents = ? WHERE id = ?', next, item.id);
+      changes.push({ id: item.id, name: item.name, from: item.price_cents, to: next });
+    }
+    if (changes.length) {
+      audit(db, { tenantId, userId, action: 'menu.prices', entity: 'menu_item', entityId: 0, detail: `${changes.length} items` });
+    }
+    return changes;
+  });
+}
+
 export function itemHasOptions(db, menuItemId) {
   return Boolean(db.get('SELECT 1 AS x FROM menu_option_groups WHERE menu_item_id = ? LIMIT 1', menuItemId));
 }

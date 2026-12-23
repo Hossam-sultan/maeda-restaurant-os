@@ -279,3 +279,42 @@ test('an idle session is locked and needs the password to reopen', async () => {
     server.close();
   }
 });
+
+test('bulk repricing moves a whole category and logs it, leaving other categories alone', async () => {
+  const { seed } = await import('../src/seed.js');
+  const catalog = await import('../src/services/catalog.js');
+  const db = testDb();
+  seed(db);
+  const tenant = db.get('SELECT * FROM tenants WHERE id = 1');
+  const cat = db.get("SELECT * FROM categories WHERE tenant_id = 1 AND name = 'مشويات'");
+  const before = db.all('SELECT id, price_cents FROM menu_items WHERE category_id = ? AND variant_of IS NULL', cat.id);
+  const other = db.get('SELECT price_cents FROM menu_items WHERE category_id != ? LIMIT 1', cat.id).price_cents;
+  const changes = catalog.repriceCategory(db, { tenantId: tenant.id, categoryId: cat.id, percent: 10, roundTo: 100 });
+  assert.ok(changes.length > 0);
+  for (const c of changes) {
+    assert.equal(c.to, Math.round((c.from * 1.1) / 100) * 100, 'ten percent, rounded to the pound');
+  }
+  const after = db.all('SELECT price_cents FROM menu_items WHERE category_id = ? AND variant_of IS NULL', cat.id);
+  assert.ok(after.every((a, i) => a.price_cents >= before[i].price_cents));
+  assert.equal(db.get('SELECT price_cents FROM menu_items WHERE category_id != ? LIMIT 1', cat.id).price_cents, other, 'other categories untouched');
+  const logged = db.get("SELECT * FROM audit_log WHERE action = 'menu.reprice' ORDER BY id DESC LIMIT 1");
+  assert.ok(logged, 'the change is in the audit log');
+  assert.match(logged.detail, /\+10%/);
+});
+
+test('setting exact prices skips unchanged items and refuses a nonsense bulk percentage', async () => {
+  const { seed } = await import('../src/seed.js');
+  const catalog = await import('../src/services/catalog.js');
+  const db = testDb();
+  seed(db);
+  const items = db.all('SELECT id, price_cents FROM menu_items WHERE tenant_id = 1 LIMIT 3');
+  const changes = catalog.setPrices(db, {
+    tenantId: 1,
+    prices: [{ id: items[0].id, priceCents: 9999 }, { id: items[1].id, priceCents: items[1].price_cents }],
+  });
+  assert.equal(changes.length, 1, 'only the changed item is written');
+  assert.equal(db.get('SELECT price_cents FROM menu_items WHERE id = ?', items[0].id).price_cents, 9999);
+  const cat = db.get('SELECT id FROM categories WHERE tenant_id = 1 LIMIT 1');
+  assert.throws(() => catalog.repriceCategory(db, { tenantId: 1, categoryId: cat.id, percent: 0 }), /مش صفر/);
+  assert.throws(() => catalog.repriceCategory(db, { tenantId: 1, categoryId: cat.id, percent: 5000 }), /بين/);
+});

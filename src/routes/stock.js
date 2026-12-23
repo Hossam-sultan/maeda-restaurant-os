@@ -5,7 +5,7 @@ import * as purchasing from '../services/purchasing.js';
 import {
   menuPage, menuItemPage, stockPage, movesPage, transferPage, countPage, wastePage,
   purchasesPage, purchaseNewPage, purchasePage, suppliersPage, supplierPage,
-  purchasePrintPage, countSheetPage,
+  purchasePrintPage, countSheetPage, pricesPage,
 } from '../views/pages2.js';
 import { layout } from '../views/layout.js';
 
@@ -15,6 +15,52 @@ function wh(db, tenantId, id) {
 
 export default [
   // ---------- menu ----------
+  {
+    method: 'GET', path: '/menu/prices', perm: 'menu.manage',
+    handler: (ctx) => {
+      const categories = catalog.listCategories(ctx.db, ctx.tenant.id);
+      const cat = Number(ctx.query.get('cat')) || categories[0]?.id || 0;
+      return {
+        html: pricesPage(ctx, {
+          categories, cat,
+          items: ctx.db.all(
+            `SELECT m.*, c.name AS category_name, c.name_en AS category_name_en,
+                    (SELECT COUNT(*) FROM recipe_lines r WHERE r.menu_item_id = m.id) AS recipe_lines,
+                    (SELECT COALESCE(SUM(r.qty * s.cost_cents),0) FROM recipe_lines r JOIN stock_items s ON s.id = r.stock_item_id WHERE r.menu_item_id = m.id) AS recipe_cost_cents
+               FROM menu_items m LEFT JOIN categories c ON c.id = m.category_id
+              WHERE m.tenant_id = ? AND m.active = 1 AND m.variant_of IS NULL
+              ORDER BY c.name, m.name`, ctx.tenant.id),
+          lastChange: ctx.query.get('changed') ? JSON.parse(ctx.query.get('changed')) : null,
+        }),
+      };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/prices', perm: 'menu.manage',
+    handler: (ctx) => {
+      const prices = Object.entries(ctx.body)
+        .filter(([k]) => k.startsWith('price_'))
+        .map(([k, v]) => ({ id: Number(k.slice('price_'.length)), priceCents: Math.round(Number(v) * 100) }))
+        .filter((p) => Number.isFinite(p.priceCents));
+      const changes = catalog.setPrices(ctx.db, { tenantId: ctx.tenant.id, prices, userId: ctx.user.id });
+      return { redirect: '/menu/prices', msg: changes.length ? `اتغيّر سعر ${changes.length} صنف` : 'مفيش تغيير' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/prices/category', perm: 'menu.manage',
+    handler: (ctx) => {
+      try {
+        const changes = catalog.repriceCategory(ctx.db, {
+          tenantId: ctx.tenant.id, categoryId: ctx.body.category_id,
+          percent: ctx.body.percent, userId: ctx.user.id,
+          roundTo: Math.round((Number(ctx.body.round_to) || 1) * 100),
+        });
+        return { redirect: '/menu/prices', msg: changes.length ? `اتغيّر سعر ${changes.length} صنف` : 'مفيش تغيير' };
+      } catch (e) {
+        return { redirect: '/menu/prices?type=err', msg: e.message };
+      }
+    },
+  },
   {
     method: 'GET', path: '/menu', perm: 'menu.manage',
     handler: (ctx) => ({

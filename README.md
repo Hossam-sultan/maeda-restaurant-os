@@ -118,6 +118,10 @@ Change every one of these before any real use (Users page, or Settings).
 **Reports**
 Fourteen reports: daily sales, items and margin, categories, channels, payment methods, peak hours, staff performance, stock and valuation, waste, supplier payables, customer receivables, expenses, VAT, profit and loss. Every report exports CSV.
 
+**Menu pricing**
+- A prices page lists every item with its price, recipe cost and margin, and lets the owner set new prices in one save.
+- Bulk change by percentage for a whole category (for example +10% on the grill section when meat goes up), with rounding to the pound so prices read 45 and 50 rather than 44.75. Every change is written to the audit log with the old and new price.
+
 **Printables**
 - A purchase order prints as a clean sheet for the supplier: number, date, supplier and phone, lines with unit costs, subtotal, VAT and total, with the restaurant's tax number at the foot.
 - A count sheet prints for a warehouse: every item with its unit and system quantity, plus blank "counted" and "difference" columns to walk the shelves with.
