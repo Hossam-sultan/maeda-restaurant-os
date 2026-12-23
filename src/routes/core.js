@@ -1,4 +1,5 @@
 import { parseMoney, localDate, money, flash } from '../util.js';
+import { buildReceipt } from '../services/escpos.js';
 import { DEMO, DEMO_LOGINS } from '../demo.js';
 import { login, logout, verifyPasswordFor } from '../auth.js';
 import { audit } from '../db.js';
@@ -29,6 +30,30 @@ function totalsOf(sale) {
 }
 
 export default [
+  {
+    // The raw bytes an 80mm thermal printer expects, for a printer that is
+    // driven directly instead of through the browser's print dialog.
+    method: 'GET', path: '/sales/:id/escpos', perm: 'pos.sell',
+    handler: (ctx) => {
+      const sale = ctx.db.get('SELECT * FROM sales WHERE id = ? AND tenant_id = ?', Number(ctx.params.id), ctx.tenant.id);
+      if (!sale) return { html: 'not found', status: 404 };
+      const lang = ctx.lang;
+      const bytes = buildReceipt({
+        tenant: ctx.tenant, sale, lang,
+        lines: ctx.db.all('SELECT * FROM sale_lines WHERE sale_id = ? ORDER BY id', sale.id),
+        payments: ctx.db.all('SELECT * FROM payments WHERE sale_id = ?', sale.id),
+        drawer: ctx.query.get('drawer') === '1',
+      });
+      return {
+        raw: Buffer.from(bytes),
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-disposition': `attachment; filename="receipt-${sale.number || sale.id}.bin"`,
+        },
+      };
+    },
+  },
+
   {
     method: 'GET', path: '/login', public: true,
     handler: (ctx) => ({ html: loginPage(ctx) }),

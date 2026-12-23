@@ -161,6 +161,11 @@ Fourteen reports: daily sales, items and margin, categories, channels, payment m
 - A prices page lists every item with its price, recipe cost and margin, and lets the owner set new prices in one save.
 - Bulk change by percentage for a whole category (for example +10% on the grill section when meat goes up), with rounding to the pound so prices read 45 and 50 rather than 44.75. Every change is written to the audit log with the old and new price.
 
+**Thermal receipt printing**
+- The receipt page declares 80mm paper, so a thermal printer with a Windows driver prints it from the browser with nothing to set up.
+- For a network printer, the receipt has an ESC/POS button that downloads the raw byte stream, and `scripts/print-tcp.mjs` sends it to the printer on port 9100 (with an optional cash-drawer kick). Arabic goes out in CP1256.
+- `docs/thermal-printing.md` covers both routes and states the one real limit: printers without Arabic shaping print isolated letters, and those should use the browser route.
+
 **Printables**
 - A purchase order prints as a clean sheet for the supplier: number, date, supplier and phone, lines with unit costs, subtotal, VAT and total, with the restaurant's tax number at the foot.
 - A count sheet prints for a warehouse: every item with its unit and system quantity, plus blank "counted" and "difference" columns to walk the shelves with.

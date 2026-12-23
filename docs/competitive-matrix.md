@@ -99,6 +99,8 @@ The first pass weighted the till. This section weights the tools an owner opens 
 4. **Count variance history**: done - every count kept as a record with its costed difference and who did it.
 5. **Branch against branch** and the **weekly owner summary**: done.
 
+**Thermal printing.** All five print to 80mm thermal printers through the browser, and so do we. The ESC/POS byte stream we ship as well is what the cheap local systems leave out: it lets a network printer be driven directly, without a driver on every till. The limit is honest and documented: a printer without Arabic shaping prints isolated letters, and those must go through the browser.
+
 **Delivery on the restaurant's own computer.** None of the five sells a Windows build you own: all are cloud subscriptions. `npm run package:windows` builds a folder with a launcher, a backup command and two READMEs (Arabic and English), needs only Node.js on the machine, and runs on the restaurant's own hardware with no internet. This is a gap none of the competitors can close.
 
 Ordering reason: labour percentage and targets are the two numbers an owner quotes when deciding whether to keep a system; supplier price history is what he cannot get from a cheap POS; the branch comparison and the weekly page are what he shows his partner.

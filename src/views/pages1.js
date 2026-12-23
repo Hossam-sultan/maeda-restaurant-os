@@ -333,7 +333,8 @@ export function kitchenPage(ctx, { tickets }) {
 export function receiptPage(ctx, { sale, lines, payments, seat = null, seats = [] }) {
   const lang = ctx.lang;
   const tn = ctx.tenant;
-  const body = `<div class="receipt">
+  const body = `<style>@page { size: 80mm auto; margin: 2mm; }</style>
+  <div class="receipt">
     <h3>${esc(tn.name)}</h3>
     ${tn.name_en ? `<div style="text-align:center" dir="ltr">${esc(tn.name_en)}</div>` : ''}
     ${tn.address ? `<div style="text-align:center">${esc(tn.address)}</div>` : ''}
@@ -364,7 +365,10 @@ export function receiptPage(ctx, { sale, lines, payments, seat = null, seats = [
     `}
     <div class="r-sep"></div>
     <div style="text-align:center">${esc(tn.receipt_footer || t(lang, 'شكرًا لزيارتكم', 'Thank you'))}</div>
-    <div style="text-align:center;margin-top:6px"><button class="btn sm no-print" data-print>${t(lang, 'طباعة', 'Print')}</button></div>
+    <div style="text-align:center;margin-top:6px" class="no-print">
+      <button class="btn sm" data-print>${t(lang, 'طباعة', 'Print')}</button>
+      <a class="btn sm ghost" href="/sales/${sale.id}/escpos" title="${t(lang, 'ملف ESC/POS للطابعة الحرارية على الشبكة', 'ESC/POS file for a network thermal printer')}">ESC/POS</a>
+    </div>
   </div>`;
   return layout(ctx, t(lang, 'فاتورة', 'Receipt'), body, { print: true });
 }

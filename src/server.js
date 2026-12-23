@@ -241,6 +241,17 @@ export function createApp({ db, log = true } = {}) {
         fs.createReadStream(out.file).pipe(res);
         return;
       }
+      if (out.raw) {
+        // raw bytes, e.g. an ESC/POS receipt for a thermal printer
+        res.writeHead(out.status || 200, {
+          'content-type': 'application/octet-stream',
+          'content-length': out.raw.length,
+          ...(out.headers || {}),
+          ...rh,
+        });
+        res.end(out.raw);
+        return;
+      }
       if (out.html) { sendHtml(res, out.html, out.status || 200, rh); return; }
       sendHtml(res, 'ok');
     } catch (err) {
