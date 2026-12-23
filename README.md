@@ -132,6 +132,12 @@ Fourteen reports: daily sales, items and margin, categories, channels, payment m
 - CSV import for menu items and stock items: paste the file, see a preview with every problem reported by line number, then import.
 - Existing items are skipped by default, or updated from the file if the owner chooses. New categories are created as needed, and a stock import can carry an opening quantity into the warehouse.
 
+**Backups that happen without anyone remembering**
+- On every start, and every six hours after that, the system writes a consistent copy of the database into a `backups` folder beside it (`VACUUM INTO`, so the till keeps working while it copies). One copy a day, fourteen kept.
+- The dashboard shows the last backup, its size and how many are kept, and raises an alert when there is none or the newest is more than a day old.
+- If the database file exists but holds no restaurant, the app says so plainly and names the newest backup to restore, instead of showing an empty restaurant as if it were a new install. The same page prints the result of SQLite's integrity check.
+- A till window with an unpaid bill warns before it closes; the bill itself is already saved on the server.
+
 **Running it on Windows**
 - `npm run package:windows` builds `dist/maeda-windows`: the app, `start.cmd` (checks for Node, runs first-time setup, opens the browser), `backup.cmd`, and two READMEs in Arabic and English.
 - The restaurant needs Node.js LTS and nothing else. No installer, no internet, no account; the whole system is one folder and one database file.

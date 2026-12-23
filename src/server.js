@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { DEMO } from './demo.js';
+import * as backups from './services/backups.js';
 import { sessionUser, login, logout, csrfOk, can, PERMS } from './auth.js';
 import { layout, t } from './views/layout.js';
 import coreRoutes from './routes/core.js';
@@ -85,8 +86,10 @@ function sendJson(res, obj, status = 200) {
   res.end(JSON.stringify(obj));
 }
 
-export function createApp({ db, log = true } = {}) {
+export function createApp({ db, log = true, dbFile = null } = {}) {
   const database = db || openDb();
+  // where this app's database lives, so backups and the dashboard can find it
+  const appDbFile = dbFile || process.env.MAEDA_DB || path.join(ROOT, 'data', 'maeda.db');
   return http.createServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url, 'http://localhost');
@@ -134,6 +137,24 @@ export function createApp({ db, log = true } = {}) {
       // An empty database means setup was never run. Say so in plain words
       // instead of failing every screen with a database error.
       if (url.pathname !== '/health' && database.get('SELECT COUNT(*) AS n FROM tenants').n === 0) {
+        const health = backups.inspectDatabase(database, appDbFile);
+        const dir = backups.backupDirFor(appDbFile);
+        const last = backups.lastBackup(dir);
+        const restore = health.suspicious || last
+          ? `<p><strong>${t(lang, 'الملف موجود بس فاضي — مش تنصيب جديد.', 'The file is there but holds no restaurant, so this is not a fresh install.')}</strong></p>
+             <p>${t(lang, 'آخر نسخة احتياطية', 'Newest backup')}: ${last ? `<code>${last.path}</code> (${last.date}, ${(last.size / 1024).toFixed(0)} KB)` : t(lang, 'مفيش نسخة جانب الملف', 'none beside the file')}</p>
+             <p>${t(lang, 'اقفل البرنامج، وبدّل ملف قاعدة البيانات بواحدة من النسخ الاحتياطية، وبعدها شغّله تاني.', 'Stop the program, put a backup file in place of the database, then start it again.')}</p>
+             <p>${t(lang, 'فحص السلامة', 'Integrity check')}: <code>${health.integrity}</code></p>`
+          : '';
+        if (restore) {
+          sendHtml(res, `<!doctype html><html dir="${lang === 'en' ? 'ltr' : 'rtl'}" lang="${lang}"><meta charset="utf-8">
+            <title>Maeda</title>
+            <body style="font-family:system-ui;max-width:38rem;margin:4rem auto;line-height:1.7;padding:0 1rem">
+            <h1>${t(lang, 'قاعدة البيانات مش سليمة', 'The database did not open cleanly')}</h1>
+            ${restore}
+            </body></html>`, 503);
+          return;
+        }
         sendHtml(res, `<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8">
           <title>Maeda</title>
           <body style="font-family:system-ui;max-width:34rem;margin:4rem auto;line-height:1.7;padding:0 1rem">
@@ -159,6 +180,7 @@ export function createApp({ db, log = true } = {}) {
       const m = url.pathname.match(route.regex);
       const params = m?.groups || {};
       const body = req.method === 'POST' ? parseForm(await readBody(req)) : {};
+      const dbFile = appDbFile;
 
       const tenant = user
         ? database.get('SELECT * FROM tenants WHERE id = ?', user.tenant_id)
@@ -207,7 +229,7 @@ export function createApp({ db, log = true } = {}) {
         || database.get('SELECT id FROM branches WHERE tenant_id = ? ORDER BY id LIMIT 1', tenant?.id)?.id
         || null;
       const ctx = {
-        db: database, req, res, user, tenant, lang, params, body, query: url.searchParams,
+        db: database, dbFile, req, res, user, tenant, lang, params, body, query: url.searchParams,
         csrf: user?.csrf || anonCsrf, branchId, demo: DEMO,
         flash: url.searchParams.get('msg') || '', flashType: url.searchParams.get('type') || 'ok',
         perms: PERMS,
@@ -287,11 +309,36 @@ export function createApp({ db, log = true } = {}) {
 
 export function start({ port = process.env.PORT || 3000, dbFile } = {}) {
   const db = openDb(dbFile);
-  const server = createApp({ db });
+  const health = backups.inspectDatabase(db, dbFile);
+  if (!health.healthy) {
+    console.error(`[db] integrity check says: ${health.integrity}`);
+  }
+  if (health.suspicious) {
+    const dir = backups.backupDirFor(dbFile);
+    const last = backups.lastBackup(dir);
+    console.error(`[db] the file at ${dbFile} has data in it but no restaurant: ${health.tenants} tenants, ${health.users} users.`);
+    console.error(last ? `[db] newest backup: ${last.path} (${last.date})` : '[db] no backups found beside it.');
+  }
+  // one copy a day beside the database, and a check every six hours so a till
+  // left running overnight still gets its backup
+  const tenant = db.get('SELECT * FROM tenants ORDER BY id LIMIT 1');
+  const timezone = tenant?.timezone || 'Africa/Cairo';
+  const runBackup = () => {
+    try {
+      const r = backups.dailyBackup(db, { dbFile, timezone });
+      if (r.path && !r.skipped) console.log(`[backup] wrote ${r.path} (${(r.size / 1024).toFixed(0)} KB)`);
+    } catch (e) {
+      console.error('[backup] failed:', e.message);
+    }
+  };
+  runBackup();
+  const timer = setInterval(runBackup, 6 * 3600 * 1000);
+  if (timer.unref) timer.unref();
+  const server = createApp({ db, dbFile });
   server.listen(port, () => {
     console.log(`Maeda Restaurant OS running on http://localhost:${port}`);
   });
-  return { server, db };
+  return { server, db, health };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

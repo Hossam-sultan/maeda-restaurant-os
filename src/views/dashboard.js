@@ -43,7 +43,21 @@ export function dashboardPage(ctx, a) {
 
   const targetAlerts = (a.targetAlerts || []).map((al) => ({ level: al.kind, text: tr(al.ar, al.en) }));
   const systemAlerts = (a.alerts || []).map((al) => ({ level: al.level, text: tr(al.ar, al.en) }));
-  const allAlerts = [...systemAlerts, ...targetAlerts];
+  const backupAlerts = a.backup && a.backup.stale
+    ? [{
+      level: 'bad',
+      text: a.backup.last
+        ? tr(`آخر نسخة احتياطية من ${a.backup.ageDays} يوم — خد نسخة النهاردة`,
+          `The last backup is ${a.backup.ageDays} days old. Take one today`)
+        : tr('مفيش نسخة احتياطية جانب قاعدة البيانات', 'There is no backup beside the database'),
+    }]
+    : [];
+  const allAlerts = [...systemAlerts, ...backupAlerts, ...targetAlerts];
+  const backupLine = a.backup
+    ? `<p class="small muted" style="margin:.2rem 0 .7rem">${tr('آخر نسخة احتياطية', 'Last backup')}: ${a.backup.last
+      ? `${esc(fmtDateTime(a.backup.last.mtime, ctx.tenant.timezone))} · ${(a.backup.last.size / 1024).toFixed(0)} KB · ${a.backup.count} ${tr('نسخة محفوظة', 'kept')}`
+      : tr('مفيش', 'none')}</p>`
+    : '';
   const alerts = allAlerts.length ? `<div class="alerts">${allAlerts.map((al) => `<div class="alert ${esc(al.level)}">${esc(al.text)}</div>`).join('')}</div>` : '';
 
   const kpis = `<div class="grid stats">
@@ -132,7 +146,7 @@ export function dashboardPage(ctx, a) {
     </div>
     <p class="small muted">${tr('متوسط الوقت من فتح الطلب لحد الدفع، في الفترة', 'Average time from opening an order to payment, over the period')}.</p>`);
 
-  const body = `${alerts}
+  const body = `${alerts}${backupLine}
     <div class="dash-head no-print"><div class="actions">${rangeLinks}</div><div class="muted small">${tr('الفترة', 'Range')}: ${esc(a.range.from)} → ${esc(a.range.to)}</div></div>
     ${kpis}
     ${card('', quick)}

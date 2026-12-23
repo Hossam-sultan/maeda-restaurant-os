@@ -114,7 +114,7 @@ export function posPage(ctx, { categories, items, activeCat, order, lines, table
   return layout(ctx, t(lang, 'الكاشير', 'Point of sale'), `<div class="pos-layout">
     <div>${cats}${grid}</div>
     <div class="cart">${cartCard(ctx, { order, lines, tables, customers, totals })}</div>
-  </div>`, { wide: true });
+  </div>`, { wide: true, unsaved: Boolean(order && order.status === 'open' && lines?.length) });
 }
 
 export function cartCard(ctx, { order, lines = [], tables = [], customers = [], totals = null }) {
@@ -198,6 +198,7 @@ export function cartCard(ctx, { order, lines = [], tables = [], customers = [], 
 export function orderPage(ctx, data) {
   const lang = ctx.lang;
   const { order, lines, customers, totals, returns = [] } = data;
+  const unsaved = Boolean(order && order.status === 'open' && lines.length);
   return layout(ctx, `${t(lang, 'طلب', 'Order')} ${order.number}`, `
     <div class="grid two">
       <div>${cartCard(ctx, { order, lines, customers, totals, tables: [] })}</div>
@@ -222,7 +223,7 @@ export function orderPage(ctx, data) {
           returns.map((r) => [esc(r.number), money(r.total_cents), esc(r.reason)]),
         )) : ''}
       </div>
-    </div>`);
+    </div>`, { unsaved });
 }
 
 function splitForm(ctx, order, lines) {

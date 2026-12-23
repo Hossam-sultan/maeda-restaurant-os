@@ -16,6 +16,12 @@ test('the Windows package builds and carries everything a restaurant needs', () 
   assert.ok(fs.existsSync(path.join(out, 'data')), 'data folder');
 });
 
+test('the package ships with no database and no backups in it', () => {
+  const data = path.join(out, 'data');
+  const entries = fs.existsSync(data) ? fs.readdirSync(data) : [];
+  assert.deepEqual(entries, [], `data/ should be empty, found: ${entries.join(', ')}`);
+});
+
 test('the launcher checks for Node before it tries to start, and the READMEs explain the backup', () => {
   const cmd = fs.readFileSync(path.join(out, 'start.cmd'), 'utf8');
   assert.match(cmd, /where node/);
@@ -51,5 +57,7 @@ test('the packaged copy seeds itself and answers the login page', async () => {
     fs.rmSync(dbFile, { force: true });
     fs.rmSync(`${dbFile}-wal`, { force: true });
     fs.rmSync(`${dbFile}-shm`, { force: true });
+    // the copy the packaged app makes for itself must not ship with the package
+    fs.rmSync(path.join(out, 'data', 'backups'), { recursive: true, force: true });
   }
 });

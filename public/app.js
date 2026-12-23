@@ -23,6 +23,23 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
 });
 
+// Closing the till window with an open bill: the bill is saved on the server,
+// so nothing is lost, but the cashier should know before the window goes away.
+(() => {
+  const note = document.body.getAttribute('data-unsaved');
+  if (!note) return;
+  let leaving = false;
+  document.querySelectorAll('form[method="post"]').forEach((f) => {
+    f.addEventListener('submit', () => { leaving = true; });
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (leaving) return;
+    e.preventDefault();
+    e.returnValue = note;
+    return note;
+  });
+})();
+
 // Screen lock: the server enforces the idle limit, this just takes the cashier
 // to the lock screen at the moment it expires instead of on their next click.
 (() => {

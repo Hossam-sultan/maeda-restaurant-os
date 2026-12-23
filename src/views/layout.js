@@ -23,7 +23,7 @@ export function layout(ctx, title, body, opts = {}) {
 ${user && !ctx.demo ? `<meta name="idle-lock" content="${Number(tenant?.idle_lock_minutes ?? 15)}">` : ''}
 ${opts.print ? '<link rel="stylesheet" href="/public/print.css">' : ''}
 </head>
-<body class="bg-bg text-ink font-sans antialiased ${opts.wide ? 'wide' : ''} ${opts.bodyClass || ''}">
+<body class="bg-bg text-ink font-sans antialiased ${opts.wide ? 'wide' : ''} ${opts.bodyClass || ''}"${opts.unsaved ? ` data-unsaved="${esc(opts.unsavedNote || t(lang, 'في طلب مفتوح فيه أصناف لسه ما اتحسبتش. لو قفلت الشاشة الأصناف دي هتفضل في الطلب.', 'This bill has items that are not paid yet. If you close the window the items stay on the open bill.'))}"` : ''}>
 ${user ? `<header class="topbar no-print">
   <div class="brand"><a href="/">${lang === 'en' ? 'Maeda' : 'مائدة'}<span class="dot"></span></a></div>
   <nav>${nav}</nav>

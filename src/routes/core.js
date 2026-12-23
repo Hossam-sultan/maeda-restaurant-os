@@ -1,5 +1,6 @@
 import { parseMoney, localDate, money, flash } from '../util.js';
 import { buildReceipt } from '../services/escpos.js';
+import * as backups from '../services/backups.js';
 import { DEMO, DEMO_LOGINS } from '../demo.js';
 import { login, logout, verifyPasswordFor } from '../auth.js';
 import { audit } from '../db.js';
@@ -118,6 +119,8 @@ export default [
       const days = [7, 30, 90].includes(Number(ctx.query.get('days'))) ? Number(ctx.query.get('days')) : 30;
       const branch = ctx.user.role === 'owner' ? (ctx.query.get('branch') ? Number(ctx.query.get('branch')) : null) : ctx.branchId;
       const a = analytics(ctx.db, ctx.tenant, { branchId: branch, days });
+      const dir = backups.backupDirFor(ctx.dbFile);
+      a.backup = { ...backups.backupHealth(dir), dir, count: backups.listBackups(dir).length };
       return { html: dashboardPage(ctx, a) };
     },
   },

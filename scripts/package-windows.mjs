@@ -93,9 +93,15 @@ While the black window is open, find the computer's address with \`ipconfig\`
 Node.js through the firewall the first time: allow it on private networks.
 
 ## Backup
-Double-click \`backup.cmd\`. It writes a copy of the database into the
-\`backups\` folder with the date in the name. Do this at the end of every week
-and copy the file to a USB stick or a cloud folder.
+The system now copies the database into the \`backups\` folder by itself: one
+copy a day, on every start, and every six hours after that. Fourteen copies are
+kept and the oldest is removed. The dashboard shows the last backup and warns
+when it is more than a day old.
+
+\`backup.cmd\` still exists for a copy on demand, for example before a big
+change. Copy the newest file from \`backups\` to a USB stick or a cloud folder
+every week: the copies sit on the same disk as the database, so a disk failure
+takes both.
 
 ## What lives where
 - \`data\\maeda.db\` — everything: sales, stock, staff, settings. Copy this file
