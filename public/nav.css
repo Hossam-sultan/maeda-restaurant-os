@@ -1,0 +1,71 @@
+/* The application frame: a thin bar, a grouped rail on the leading side, and on
+   a phone a bottom bar with a sheet. Plain CSS on purpose: it must work without
+   a build step, since the rest of the app ships pre-built Tailwind. Logical
+   properties keep it correct in Arabic (rtl) and English (ltr). */
+html,body{overflow-x:hidden}
+.appbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;
+  background:#0f5132;color:#fff;padding:8px 14px;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+.appbar .brand{display:flex;align-items:center;gap:7px;font-size:1.1rem;font-weight:800;letter-spacing:.4px;white-space:nowrap}
+.appbar .brand a{color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:7px}
+.appbar .dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:#c9a227}
+.appbar .chip{margin-inline-start:6px;background:rgba(255,255,255,.14);border-radius:99px;padding:4px 11px;font-size:.78rem;color:#e8f0ec;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.appbar .spacer{flex:1}
+.appbar .me{display:flex;align-items:center;gap:10px;font-size:.8rem;color:#d7e6de;white-space:nowrap}
+.appbar .me .who{max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.appbar .me a.lang{border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:3px 9px;color:#fff;text-decoration:none}
+.appbar .me form{margin:0;display:inline}
+.appbar .me button.link{background:none;border:0;color:#d7e6de;font:inherit;cursor:pointer;padding:0}
+.appbar .sheet-open{display:none;align-items:center;gap:6px;background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:10px;padding:7px 11px;font:inherit;font-size:.85rem;cursor:pointer}
+
+.shell{display:flex;align-items:flex-start;min-height:calc(100vh - 46px)}
+.rail{width:224px;flex:0 0 224px;background:#fff;border-inline-end:1px solid #e5e2d9;
+  min-height:calc(100vh - 46px);padding:6px 8px 18px;position:sticky;top:46px;align-self:flex-start;
+  max-height:calc(100vh - 46px);overflow-y:auto;z-index:10}
+.rail .sect{font-size:.68rem;letter-spacing:.4px;color:#6b7280;padding:12px 10px 6px}
+.rail a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px;color:#374151;
+  font-size:.85rem;text-decoration:none;white-space:nowrap}
+.rail a svg{color:#6b7280;flex:0 0 18px}
+.rail a:hover{background:#f7faf8;text-decoration:none;color:#0f5132}
+.rail a.active{background:#e8f2ec;color:#0f5132;font-weight:700}
+.rail a.active svg{color:#0f5132}
+.rail .badge{margin-inline-start:auto;font-size:.7rem;color:#6b7280}
+.main{flex:1;min-width:0}
+
+/* Wide screens (POS, kitchen) and narrow desktops keep the rail, but narrow:
+   the icon alone, with the label as a tooltip. The till needs its width. */
+body.wide .rail{width:76px;flex-basis:76px}
+body.wide .rail a{justify-content:center;padding:9px 0}
+body.wide .rail a span{display:none}
+body.wide .rail .sect{display:none}
+@media (max-width:1100px){
+  .rail{width:76px;flex-basis:76px}
+  .rail a{justify-content:center;padding:9px 0}
+  .rail a span{display:none}
+  .rail .sect{display:none}
+}
+
+.bottombar{display:none}
+.sheet{display:none}
+@media (max-width:820px){
+  .rail{display:none}
+  .appbar .sheet-open{display:inline-flex}
+  .appbar .chip,.appbar .me .who{display:none}
+  .main{padding-bottom:70px}
+  .bottombar{display:flex;position:fixed;inset-inline:0;bottom:0;background:#fff;border-top:1px solid #e5e2d9;padding:6px 4px 8px;z-index:30}
+  .bottombar a,.bottombar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
+    font-size:.66rem;color:#6b7280;background:none;border:0;font-family:inherit;cursor:pointer;text-decoration:none;padding:2px 0}
+  .bottombar a.active{color:#0f5132;font-weight:700}
+  .sheet.is-open{display:block;position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(16,24,40,.45);z-index:40}
+  .sheet .box{position:absolute;top:0;bottom:0;inset-inline-start:0;width:86%;max-width:330px;background:#fff;
+    padding:12px;overflow-y:auto;box-shadow:0 12px 40px rgba(16,24,40,.25)}
+  .sheet .top{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 10px;border-bottom:1px solid #e5e2d9;margin-bottom:8px}
+  .sheet .top b{color:#0f5132}
+  .sheet .top button{background:none;border:0;font:inherit;color:#6b7280;cursor:pointer}
+  .sheet h3{font-size:.7rem;color:#6b7280;margin:12px 6px 6px;font-weight:600}
+  .sheet .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .sheet .grid a{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #e5e2d9;border-radius:10px;
+    font-size:.82rem;color:#1f2328;text-decoration:none}
+  .sheet .grid a.active{background:#e8f2ec;border-color:#cfe0d7;color:#0f5132;font-weight:700}
+}
+@media print{.appbar,.rail,.bottombar,.sheet{display:none!important}.shell{display:block}}

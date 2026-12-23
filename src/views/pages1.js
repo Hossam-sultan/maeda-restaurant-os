@@ -328,7 +328,7 @@ export function kitchenPage(ctx, { tickets }) {
       </form>
     </div>`).join('')}
   </div>`).join('');
-  return layout(ctx, t(lang, 'شاشة المطبخ', 'Kitchen display'), `<div class="kds">${cards || `<p class="muted">${t(lang, 'مفيش أوردرات مستنية', 'No open tickets')}</p>`}</div>`, { wide: true });
+  return layout(ctx, t(lang, 'شاشة المطبخ', 'Kitchen display'), `<div class="kds">${cards || `<p class="muted">${t(lang, 'مفيش أوردرات مستنية', 'No open tickets')}</p>`}</div>`);
 }
 
 export function receiptPage(ctx, { sale, lines, payments, seat = null, seats = [] }) {

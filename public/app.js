@@ -23,6 +23,18 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
 });
 
+// The phone menu: a bottom sheet that holds every group.
+(() => {
+  const sheet = document.getElementById('nav-sheet');
+  if (!sheet) return;
+  const open = () => sheet.classList.add('is-open');
+  const close = () => sheet.classList.remove('is-open');
+  document.querySelectorAll('[data-sheet-open]').forEach((b) => b.addEventListener('click', open));
+  document.querySelectorAll('[data-sheet-close]').forEach((b) => b.addEventListener('click', close));
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+})();
+
 // Closing the till window with an open bill: the bill is saved on the server,
 // so nothing is lost, but the cashier should know before the window goes away.
 (() => {

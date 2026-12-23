@@ -156,7 +156,7 @@ export function dashboardPage(ctx, a) {
     <div class="grid two">${stockCard}${supplierCard}</div>
     <div class="grid two">${customerCard}${shiftCard}</div>
     <div class="grid two">${expenseCard}${staffCard}</div>`;
-  return layout(ctx, tr('لوحة التحكم', 'Dashboard'), body, { wide: true });
+  return layout(ctx, tr('لوحة التحكم', 'Dashboard'), body);
 }
 
 const EXPENSE_LABELS = {
