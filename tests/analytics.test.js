@@ -44,8 +44,10 @@ test('analytics picks up payables, receivables, stock and expenses', () => {
   assert.equal(a.expenses.total, 12000);
   assert.ok(a.stock.low.some((r) => r.id === stock.cheese));
   assert.ok(a.stock.negative.some((r) => r.name === 'زيت'));
-  assert.ok(a.alerts.some((x) => x.text.includes('بالسالب')));
-  assert.ok(a.alerts.some((x) => x.text.includes('حد إعادة الطلب')));
+  assert.ok(a.alerts.some((x) => x.ar.includes('بالسالب')));
+  assert.ok(a.alerts.some((x) => x.ar.includes('حد إعادة الطلب')));
+  assert.ok(a.alerts.some((x) => x.en.includes('negative stock balance')));
+  assert.ok(a.alerts.some((x) => x.en.includes('reorder level')));
 });
 
 test('analytics flags stale open orders and the missing shift', () => {
@@ -56,8 +58,10 @@ test('analytics flags stale open orders and the missing shift', () => {
   const a = analytics(db, tenant, { branchId, days: 7 });
   assert.equal(a.openOrders.length, 1);
   assert.ok(a.openOrders[0].minutes >= 170);
-  assert.ok(a.alerts.some((x) => x.text.includes('مفتوح')));
-  assert.ok(a.alerts.some((x) => x.text.includes('وردية')));
+  assert.ok(a.alerts.some((x) => x.ar.includes('مفتوح')));
+  assert.ok(a.alerts.some((x) => x.ar.includes('وردية')));
+  assert.ok(a.alerts.some((x) => x.en.includes('has been open')));
+  assert.ok(a.alerts.some((x) => x.en.includes('No shift is open')));
 });
 
 test('the dashboard page renders every section', async () => {

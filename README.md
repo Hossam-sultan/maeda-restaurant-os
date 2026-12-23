@@ -132,6 +132,21 @@ Fourteen reports: daily sales, items and margin, categories, channels, payment m
 - CSV import for menu items and stock items: paste the file, see a preview with every problem reported by line number, then import.
 - Existing items are skipped by default, or updated from the file if the owner chooses. New categories are created as needed, and a stock import can carry an opening quantity into the warehouse.
 
+**Running it on Windows**
+- `npm run package:windows` builds `dist/maeda-windows`: the app, `start.cmd` (checks for Node, runs first-time setup, opens the browser), `backup.cmd`, and two READMEs in Arabic and English.
+- The restaurant needs Node.js LTS and nothing else. No installer, no internet, no account; the whole system is one folder and one database file.
+- A fresh database says plainly that setup has not been run instead of failing every screen.
+
+**The week in numbers**
+- One page for Monday morning: the last seven days against the seven before, sales, orders, average ticket and net with the change on each.
+- Then the four lists an owner acts on: top five items, what needs ordering, what was wasted, and any stock count taken during the week.
+- Prints on one sheet, so it can be pinned in the office.
+
+**Branch against branch**
+- One page, one month, one row per branch: sales, orders, average ticket, food cost percentage, labour percentage, expenses, net profit and net margin, with a total row.
+- Each row checks itself against that branch's monthly target where one is set, so a branch that is behind shows it in red.
+- Labour is costed per branch from that branch's own clock-ins, so a busy branch does not flatter a quiet one.
+
 **Stock count history**
 - Every count is kept: the warehouse, the day, who counted, and every line with the system quantity, what was found and the unit cost on that day.
 - The history page totals the shortage, the surplus and the net difference, so an owner can see whether losses are getting worse month over month.

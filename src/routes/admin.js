@@ -1,4 +1,4 @@
-import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate, now } from '../util.js';
+import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate, now, flash } from '../util.js';
 import { createUser, setRole, ROLES, can } from '../auth.js';
 import * as customersSvc from '../services/customers.js';
 import * as expensesSvc from '../services/expenses.js';
@@ -20,7 +20,7 @@ import {
   customersPage, customerPage, expensesPage, shiftsPage, shiftPage, zReportPage, auditPage, giftCardsPage,
 } from '../views/pages3.js';
 import { reportsPage, reportPage, libraryPage, libraryEntryPage, diagramPage, REPORT_LIST } from '../views/pages4.js';
-import { settingsPage, usersPage, portalPage, portalOrderPage, qrMenuPage, timeclockPage, einvoicePage, rotaPage, reservationsPage, importPage, targetsPage } from '../views/pages5.js';
+import { settingsPage, usersPage, portalPage, portalOrderPage, qrMenuPage, timeclockPage, einvoicePage, rotaPage, reservationsPage, importPage, targetsPage, branchComparePage, weeklyPage } from '../views/pages5.js';
 import { layout, t } from '../views/layout.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -120,7 +120,7 @@ function reportData(db, tenantId, name, from, to, lang) {
           : 'نجم = بيتباع وهامشه حلو، سيبه. حصان شغل = بيتباع بس هامشه ضعيف، راجع سعره أو تكلفته. لغز = هامشه حلو بس بيتباع قليل، سوقه. كلب = بطيء وهامشه ضعيف، فكر تشيله.',
       };
     }
-    case 'hours': {
+    case 'labour-hours': {
       const rows = timeclock.hoursReport(db, tenantId, from, to);
       return {
         title: lang === 'en' ? 'Labour hours' : 'ساعات العمل',
@@ -165,7 +165,7 @@ export default [
     method: 'POST', path: '/customers', perm: 'customers.manage',
     handler: (ctx) => {
       customersSvc.saveCustomer(ctx.db, ctx.tenant.id, { ...ctx.body, credit_limit_cents: parseMoney(ctx.body.credit_limit) });
-      return { redirect: '/customers', msg: 'تمت إضافة العميل' };
+      return { redirect: '/customers', msg: flash('تمت إضافة العميل', 'Customer added') };
     },
   },
   {
@@ -189,7 +189,7 @@ export default [
         tenant: ctx.tenant, customerId: Number(ctx.params.id), amountCents: parseMoney(ctx.body.amount),
         method: ctx.body.method || 'cash', note: ctx.body.note || '', userId: ctx.user.id, shiftId: shift?.id ?? null,
       });
-      return { redirect: `/customers/${ctx.params.id}`, msg: 'تم التحصيل' };
+      return { redirect: `/customers/${ctx.params.id}`, msg: flash('تم التحصيل', 'Payment recorded') };
     },
   },
 
@@ -215,7 +215,7 @@ export default [
         description: ctx.body.description || '', amountCents: parseMoney(ctx.body.amount), method: ctx.body.method || 'cash',
         userId: ctx.user.id,
       });
-      return { redirect: '/expenses', msg: 'تم تسجيل المصروف' };
+      return { redirect: '/expenses', msg: flash('تم تسجيل المصروف', 'Expense recorded') };
     },
   },
 
@@ -236,7 +236,7 @@ export default [
         tenant: ctx.tenant, branchId: Number(ctx.body.branch_id) || ctx.branchId,
         userId: ctx.user.id, openingFloatCents: parseMoney(ctx.body.opening_float),
       });
-      return { redirect: `/shifts/${id}`, msg: 'تم فتح الوردية' };
+      return { redirect: `/shifts/${id}`, msg: flash('تم فتح الوردية', 'Shift opened') };
     },
   },
   {
@@ -254,7 +254,9 @@ export default [
         tenant: ctx.tenant, shiftId: Number(ctx.params.id), countedCents: parseMoney(ctx.body.counted),
         userId: ctx.user.id, note: ctx.body.note || '',
       });
-      const msg = res.variance === 0 ? 'الوردية اتقفلت والدرج مطابق' : `الوردية اتقفلت. الفرق ${money(res.variance)}`;
+      const msg = res.variance === 0
+        ? flash('الوردية اتقفلت والدرج مطابق', 'Shift closed and the drawer matches')
+        : flash(`الوردية اتقفلت. الفرق ${money(res.variance)}`, `Shift closed. The difference is ${money(res.variance)}`);
       return { redirect: `/shifts/${ctx.params.id}`, msg, type: res.variance === 0 ? 'ok' : 'info' };
     },
   },
@@ -265,7 +267,7 @@ export default [
         tenant: ctx.tenant, shiftId: Number(ctx.params.id), kind: ctx.body.kind,
         amountCents: parseMoney(ctx.body.amount), reason: ctx.body.reason || '', userId: ctx.user.id,
       });
-      return { redirect: `/shifts/${ctx.params.id}`, msg: 'تم التسجيل' };
+      return { redirect: `/shifts/${ctx.params.id}`, msg: flash('تم التسجيل', 'Recorded') };
     },
   },
   {
@@ -297,7 +299,7 @@ export default [
       const { from, to } = range(ctx);
       const name = ctx.params.name;
       if (name === 'payables' || name === 'receivables' || name === 'pnl' || name === 'stock' || name === 'items' || name === 'staff') {
-        if (!can(ctx.user.role, 'reports.view')) return { html: layout(ctx, '403', '<div class="flash err">مش مسموح</div>'), status: 403 };
+        if (!can(ctx.user.role, 'reports.view')) return { html: layout(ctx, '403', `<div class="flash err">${t(ctx.lang, 'مش مسموح', 'Not allowed')}</div>`), status: 403 };
       }
       const data = reportData(ctx.db, ctx.tenant.id, name, from, to, ctx.lang);
       if (!data) return { html: 'not found', status: 404 };
@@ -328,7 +330,7 @@ export default [
         customerId: ctx.body.customer_id ? Number(ctx.body.customer_id) : null,
         note: ctx.body.note || '', userId: ctx.user.id,
       });
-      return { redirect: '/giftcards', msg: `الكارت: ${card.code}` };
+      return { redirect: '/giftcards', msg: flash(`الكارت: ${card.code}`, `Card: ${card.code}`) };
     },
   },
 
@@ -336,7 +338,7 @@ export default [
     method: 'POST', path: '/giftcards/:id/topup', perm: 'customers.manage',
     handler: (ctx) => {
       const bal = giftcards.topUp(ctx.db, { tenantId: ctx.tenant.id, cardId: Number(ctx.params.id), amountCents: parseMoney(ctx.body.amount), userId: ctx.user.id });
-      return { redirect: '/giftcards', msg: `الرصيد بقى ${(bal / 100).toFixed(2)}` };
+      return { redirect: '/giftcards', msg: flash(`الرصيد بقى ${(bal / 100).toFixed(2)}`, `Balance is now ${(bal / 100).toFixed(2)}`) };
     },
   },
 
@@ -344,7 +346,7 @@ export default [
   {
     method: 'GET', path: '/timeclock',
     handler: (ctx) => {
-      if (ctx.user.role === 'customer') return { html: layout(ctx, '403', '<div class="flash err">مش مسموح</div>'), status: 403 };
+      if (ctx.user.role === 'customer') return { html: layout(ctx, '403', `<div class="flash err">${t(ctx.lang, 'مش مسموح', 'Not allowed')}</div>`), status: 403 };
       const day = localDate(new Date().toISOString(), ctx.tenant.timezone);
       const canSeeAll = can(ctx.user.role, 'reports.daily');
       return {
@@ -362,14 +364,14 @@ export default [
     method: 'POST', path: '/timeclock/in', 
     handler: (ctx) => {
       timeclock.clockIn(ctx.db, { tenant: ctx.tenant, branchId: ctx.branchId, userId: ctx.user.id, note: ctx.body.note || '' });
-      return { redirect: '/timeclock', msg: 'تم تسجيل الحضور' };
+      return { redirect: '/timeclock', msg: flash('تم تسجيل الحضور', 'Clocked in') };
     },
   },
   {
     method: 'POST', path: '/timeclock/out',
     handler: (ctx) => {
       timeclock.clockOut(ctx.db, { userId: ctx.user.id });
-      return { redirect: '/timeclock', msg: 'تم تسجيل الانصراف' };
+      return { redirect: '/timeclock', msg: flash('تم تسجيل الانصراف', 'Clocked out') };
     },
   },
 
@@ -415,6 +417,44 @@ export default [
     },
   },
 
+  // ---------- the week in numbers ----------
+  {
+    method: 'GET', path: '/weekly', perm: 'reports.view',
+    handler: (ctx) => {
+      const today = localDate(new Date().toISOString(), ctx.tenant.timezone);
+      const to = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('to') || '') ? ctx.query.get('to') : today;
+      const from = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('from') || '') ? ctx.query.get('from') : addDays(to, -6);
+      return {
+        html: weeklyPage(ctx, {
+          data: reports.weeklySummary(ctx.db, ctx.tenant, { from, to, branchId: null }),
+          from, to,
+        }),
+      };
+    },
+  },
+
+  // ---------- branch against branch ----------
+  {
+    method: 'GET', path: '/branches/compare', perm: 'reports.view',
+    handler: (ctx) => {
+      const today = localDate(new Date().toISOString(), ctx.tenant.timezone);
+      const month = /^\d{4}-\d{2}$/.test(ctx.query.get('month') || '') ? ctx.query.get('month') : targetsSvc.monthOf(today);
+      const range = targetsSvc.monthRange(month);
+      const months = [];
+      for (let i = 0; i < 6; i++) {
+        const d = new Date(`${month}-01T00:00:00Z`);
+        d.setUTCMonth(d.getUTCMonth() - i);
+        months.push(d.toISOString().slice(0, 7));
+      }
+      return {
+        html: branchComparePage(ctx, {
+          data: reports.branchCompare(ctx.db, ctx.tenant, range.from, range.to),
+          month, from: range.from, to: range.to, months,
+        }),
+      };
+    },
+  },
+
   // ---------- monthly targets ----------
   {
     method: 'GET', path: '/targets', perm: 'reports.view',
@@ -443,7 +483,7 @@ export default [
           foodCostPct: ctx.body.food_cost_pct, labourPct: ctx.body.labour_pct,
           userId: ctx.user.id,
         });
-        return { redirect: `/targets?month=${ctx.body.month}&branch=${branchId}`, msg: 'الهدف اتحفظ' };
+        return { redirect: `/targets?month=${ctx.body.month}&branch=${branchId}`, msg: flash('الهدف اتحفظ', 'Target saved') };
       } catch (e) {
         return { redirect: '/targets?type=err', msg: e.message };
       }
@@ -512,7 +552,7 @@ export default [
           partySize: ctx.body.party_size, date, time: ctx.body.time,
           tableId: ctx.body.table_id || null, note: ctx.body.note || '', userId: ctx.user.id,
         });
-        return { redirect: `/reservations?date=${date}`, msg: 'الحجز اتسجل' };
+        return { redirect: `/reservations?date=${date}`, msg: flash('الحجز اتسجل', 'Booking saved') };
       } catch (e) {
         return { redirect: `/reservations?date=${date}&type=err`, msg: e.message };
       }
@@ -522,7 +562,7 @@ export default [
     method: 'POST', path: '/reservations/:id/status', perm: 'tables.manage',
     handler: (ctx) => {
       const row = reservations.setStatus(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id), status: ctx.body.status, userId: ctx.user.id });
-      return { redirect: `/reservations?date=${row.date}`, msg: 'اتحدّث' };
+      return { redirect: `/reservations?date=${row.date}`, msg: flash('اتحدّث', 'Updated') };
     },
   },
   {
@@ -530,7 +570,7 @@ export default [
     handler: (ctx) => {
       const row = reservations.assignTable(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id), tableId: ctx.body.table_id, userId: ctx.user.id });
       const rec = ctx.db.get('SELECT date FROM reservations WHERE id = ?', Number(ctx.params.id));
-      return { redirect: `/reservations?date=${rec.date}`, msg: `الطاولة ${row.code}` };
+      return { redirect: `/reservations?date=${rec.date}`, msg: flash(`الطاولة ${row.code}`, `Table ${row.code}`) };
     },
   },
   {
@@ -541,7 +581,7 @@ export default [
           tenant: ctx.tenant, branchId: ctx.branchId, name: ctx.body.name, phone: ctx.body.phone || '',
           partySize: ctx.body.party_size, quotedMinutes: ctx.body.quoted_minutes, userId: ctx.user.id,
         });
-        return { redirect: '/reservations', msg: 'اتضاف لقائمة الانتظار' };
+        return { redirect: '/reservations', msg: flash('اتضاف لقائمة الانتظار', 'Added to the waitlist') };
       } catch (e) {
         return { redirect: '/reservations?type=err', msg: e.message };
       }
@@ -551,7 +591,7 @@ export default [
     method: 'POST', path: '/waitlist/:id/status', perm: 'tables.manage',
     handler: (ctx) => {
       reservations.waitlistStatus(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id), status: ctx.body.status, userId: ctx.user.id });
-      return { redirect: '/reservations', msg: 'اتحدّث' };
+      return { redirect: '/reservations', msg: flash('اتحدّث', 'Updated') };
     },
   },
 
@@ -584,7 +624,7 @@ export default [
           tenant: ctx.tenant, branchId: ctx.branchId, userId: ctx.body.user_id, workDate: ctx.body.work_date,
           start: ctx.body.start, end: ctx.body.end, note: ctx.body.note || '',
         });
-        return { redirect: `/rota?start=${start}`, msg: 'الوردية اتضافت' };
+        return { redirect: `/rota?start=${start}`, msg: flash('الوردية اتضافت', 'Shift added') };
       } catch (e) {
         return { redirect: `/rota?start=${start}&type=err`, msg: e.message };
       }
@@ -599,8 +639,8 @@ export default [
         fromStart: rota.weekStart(ctx.body.from_start), toStart,
       });
       const msg = res.skipped.length
-        ? `اتنسخ ${res.created} وردية، و${res.skipped.length} ما اتنقلوش (تعارض): ${res.skipped.slice(0, 3).join(' | ')}`
-        : `اتنسخ ${res.created} وردية`;
+        ? flash(`اتنسخ ${res.created} وردية، و${res.skipped.length} ما اتنقلوش (تعارض): ${res.skipped.slice(0, 3).join(' | ')}`, `${res.created} shift(s) copied, ${res.skipped.length} skipped (conflict): ${res.skipped.slice(0, 3).join(' | ')}`)
+        : flash(`اتنسخ ${res.created} وردية`, `${res.created} shift(s) copied`);
       return { redirect: `/rota?start=${toStart}${res.skipped.length ? '&type=err' : ''}`, msg };
     },
   },
@@ -608,7 +648,7 @@ export default [
     method: 'POST', path: '/rota/:id/delete', perm: 'shifts.manage',
     handler: (ctx) => {
       const row = rota.deleteEntry(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id) });
-      return { redirect: `/rota?start=${rota.weekStart(row.work_date)}`, msg: 'الوردية اتشالت' };
+      return { redirect: `/rota?start=${rota.weekStart(row.work_date)}`, msg: flash('الوردية اتشالت', 'Shift removed') };
     },
   },
 
@@ -664,7 +704,7 @@ export default [
         Number(ctx.body.service_rate) || 0, ctx.body.tax_number || '', ctx.body.receipt_footer || '',
         Math.max(0, Math.min(240, Number(ctx.body.idle_lock_minutes ?? 15) || 0)), ctx.tenant.id,
       );
-      return { redirect: '/settings', msg: 'تم الحفظ' };
+      return { redirect: '/settings', msg: flash('تم الحفظ', 'Saved') };
     },
   },
   {
@@ -677,7 +717,7 @@ export default [
         ctx.tenant.id, branchId, `${ctx.body.code}-MAIN`, 'المخزن الرئيسي', 'Main store', 'main');
       ctx.db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
         ctx.tenant.id, branchId, `${ctx.body.code}-KITCHEN`, 'مخزن المطبخ', 'Kitchen store', 'kitchen');
-      return { redirect: '/settings', msg: 'تمت إضافة الفرع ومخازنه' };
+      return { redirect: '/settings', msg: flash('تمت إضافة الفرع ومخازنه', 'Branch and its warehouses added') };
     },
   },
   {
@@ -698,7 +738,7 @@ export default [
         tenantId: ctx.tenant.id, branchId: ctx.body.branch_id ? Number(ctx.body.branch_id) : ctx.branchId,
         name: ctx.body.name, email: ctx.body.email, password: ctx.body.password, role: ctx.body.role,
       });
-      return { redirect: '/users', msg: 'تمت إضافة المستخدم' };
+      return { redirect: '/users', msg: flash('تمت إضافة المستخدم', 'User added') };
     },
   },
   {
@@ -722,16 +762,16 @@ export default [
         userId, today,
       );
       ctx.db.run('UPDATE users SET hourly_rate_cents = ? WHERE id = ? AND tenant_id = ?', current?.rate_cents ?? 0, userId, ctx.tenant.id);
-      return { redirect: '/users', msg: `أجر الساعة ${(cents / 100).toFixed(2)} من ${from}` };
+      return { redirect: '/users', msg: flash(`أجر الساعة ${(cents / 100).toFixed(2)} من ${from}`, `Hourly rate ${(cents / 100).toFixed(2)} from ${from}`) };
     },
   },
   {
     method: 'POST', path: '/users/:id/role', perm: 'users.manage',
     handler: (ctx) => {
       const id = Number(ctx.params.id);
-      if (id === ctx.user.id) throw new Error('مش تقدر تغيّر دورك انت');
+      if (id === ctx.user.id) throw new Error(JSON.stringify(flash('مش تقدر تغيّر دورك انت', 'You cannot change your own role')));
       setRole(ctx.db, id, ctx.body.role);
-      return { redirect: '/users', msg: 'تم تغيير الدور' };
+      return { redirect: '/users', msg: flash('تم تغيير الدور', 'Role changed') };
     },
   },
   {
@@ -759,7 +799,7 @@ export default [
     method: 'GET', path: '/portal', perm: 'portal.use',
     handler: (ctx) => {
       const cust = ctx.db.get('SELECT * FROM customers WHERE id = ?', ctx.user.customer_id);
-      if (!cust) return { html: layout(ctx, '—', '<p>الحساب غير مربوط بعميل</p>'), status: 400 };
+      if (!cust) return { html: layout(ctx, '—', `<p>${t(ctx.lang, 'الحساب غير مربوط بعميل', 'This account is not linked to a customer')}</p>`), status: 400 };
       const salesRows = ctx.db.all("SELECT * FROM sales WHERE customer_id = ? AND status = 'paid' ORDER BY id DESC LIMIT 50", cust.id);
       return {
         html: portalPage(ctx, {
@@ -784,7 +824,7 @@ export default [
     method: 'GET', path: '/m/:token', public: true,
     handler: (ctx) => {
       const table = salesSvc.tableByQr(ctx.db, ctx.params.token);
-      if (!table) return { html: layout(ctx, '—', '<p>الطاولة مش موجودة</p>'), status: 404 };
+      if (!table) return { html: layout(ctx, '—', `<p>${t(ctx.lang, 'الطاولة مش موجودة', 'Table not found')}</p>`), status: 404 };
       const tenant = ctx.db.get('SELECT * FROM tenants WHERE id = ?', table.tenant_id);
       const cart = qrCart(ctx);
       const items = catalog.listMenu(ctx.db, tenant.id, {});
@@ -838,7 +878,7 @@ export default [
       const tenant = ctx.db.get('SELECT * FROM tenants WHERE id = ?', table.tenant_id);
       const cart = qrCart(ctx);
       const entries = Object.values(cart.items || {});
-      if (!entries.length) return { redirect: `/m/${ctx.params.token}`, msg: 'السلة فاضية' };
+      if (!entries.length) return { redirect: `/m/${ctx.params.token}`, msg: flash('السلة فاضية', 'The cart is empty') };
       const saleId = salesSvc.createOrder(ctx.db, {
         tenant, branchId: table.branch_id, channel: 'qr', tableId: table.id,
         note: `${ctx.body.name || ''} ${ctx.body.note || ''}`.trim(), userId: null,
@@ -859,8 +899,8 @@ export default [
       }
       const cookie = 'qrcart=; Path=/; Max-Age=0; SameSite=Lax';
       const msg = skipped.length
-        ? 'بعض الأصناف محتاجة اختيار (حجم/سواء) — ابعت الطلب تاني واختارها'
-        : 'وصل طلبك للمطبخ، استمتع';
+        ? flash('بعض الأصناف محتاجة اختيار (حجم/سواء) — ابعت الطلب تاني واختارها', 'Some items need a choice (size/doneness); send the order again and pick them')
+        : flash('وصل طلبك للمطبخ، استمتع', 'Your order reached the kitchen. Enjoy');
       return { redirect: `/m/${ctx.params.token}`, msg, type: skipped.length ? 'err' : 'ok', headers: { 'set-cookie': cookie } };
     },
   },

@@ -1,4 +1,4 @@
-import { parseMoney, parseQty, localDate } from '../util.js';
+import { parseMoney, parseQty, localDate, flash } from '../util.js';
 import * as catalog from '../services/catalog.js';
 import * as inventory from '../services/inventory.js';
 import * as purchasing from '../services/purchasing.js';
@@ -45,7 +45,7 @@ export default [
         .map(([k, v]) => ({ id: Number(k.slice('price_'.length)), priceCents: Math.round(Number(v) * 100) }))
         .filter((p) => Number.isFinite(p.priceCents));
       const changes = catalog.setPrices(ctx.db, { tenantId: ctx.tenant.id, prices, userId: ctx.user.id });
-      return { redirect: '/menu/prices', msg: changes.length ? `اتغيّر سعر ${changes.length} صنف` : 'مفيش تغيير' };
+      return { redirect: '/menu/prices', msg: changes.length ? flash(`اتغيّر سعر ${changes.length} صنف`, `Prices changed for ${changes.length} item(s)`) : flash('مفيش تغيير', 'Nothing changed') };
     },
   },
   {
@@ -57,7 +57,7 @@ export default [
           percent: ctx.body.percent, userId: ctx.user.id,
           roundTo: Math.round((Number(ctx.body.round_to) || 1) * 100),
         });
-        return { redirect: '/menu/prices', msg: changes.length ? `اتغيّر سعر ${changes.length} صنف` : 'مفيش تغيير' };
+        return { redirect: '/menu/prices', msg: changes.length ? flash(`اتغيّر سعر ${changes.length} صنف`, `Prices changed for ${changes.length} item(s)`) : flash('مفيش تغيير', 'Nothing changed') };
       } catch (e) {
         return { redirect: '/menu/prices?type=err', msg: e.message };
       }
@@ -94,35 +94,35 @@ export default [
     method: 'POST', path: '/menu/item', perm: 'menu.manage',
     handler: (ctx) => {
       catalog.saveMenuItem(ctx.db, ctx.tenant.id, { ...ctx.body, price_cents: parseMoney(ctx.body.price), userId: ctx.user.id });
-      return { redirect: '/menu', msg: 'تم الحفظ' };
+      return { redirect: '/menu', msg: flash('تم الحفظ', 'Saved') };
     },
   },
   {
     method: 'POST', path: '/menu/category', perm: 'menu.manage',
     handler: (ctx) => {
       catalog.saveCategory(ctx.db, ctx.tenant.id, ctx.body);
-      return { redirect: '/menu', msg: 'تمت إضافة التصنيف' };
+      return { redirect: '/menu', msg: flash('تمت إضافة التصنيف', 'Category added') };
     },
   },
   {
     method: 'POST', path: '/menu/addon', perm: 'menu.manage',
     handler: (ctx) => {
       catalog.saveAddon(ctx.db, ctx.tenant.id, { ...ctx.body, price_cents: parseMoney(ctx.body.price) });
-      return { redirect: '/menu', msg: 'تمت الإضافة' };
+      return { redirect: '/menu', msg: flash('تمت الإضافة', 'Added') };
     },
   },
   {
     method: 'POST', path: '/menu/:id/option-group', perm: 'menu.manage',
     handler: (ctx) => {
       catalog.saveOptionGroup(ctx.db, ctx.tenant.id, Number(ctx.params.id), ctx.body);
-      return { redirect: `/menu/${ctx.params.id}`, msg: 'تمت إضافة المجموعة' };
+      return { redirect: `/menu/${ctx.params.id}`, msg: flash('تمت إضافة المجموعة', 'Group added') };
     },
   },
   {
     method: 'POST', path: '/menu/:id/variants', perm: 'menu.manage',
     handler: (ctx) => {
       const made = catalog.makeVariants(ctx.db, ctx.tenant.id, Number(ctx.params.id), Number(ctx.body.group_id));
-      return { redirect: `/menu/${ctx.params.id}`, msg: `اتعمل ${made.length} صنف فرعي` };
+      return { redirect: `/menu/${ctx.params.id}`, msg: flash(`اتعمل ${made.length} صنف فرعي`, `${made.length} variant(s) created`) };
     },
   },
   {
@@ -131,7 +131,7 @@ export default [
       const groupId = Number(ctx.params.id);
       const group = ctx.db.get('SELECT * FROM menu_option_groups WHERE id = ? AND tenant_id = ?', groupId, ctx.tenant.id);
       catalog.saveOptionItem(ctx.db, ctx.tenant.id, groupId, { ...ctx.body, price_cents: parseMoney(ctx.body.price) });
-      return { redirect: `/menu/${group?.menu_item_id || ''}`, msg: 'تمت إضافة الاختيار' };
+      return { redirect: `/menu/${group?.menu_item_id || ''}`, msg: flash('تمت إضافة الاختيار', 'Option added') };
     },
   },
   {
@@ -140,7 +140,7 @@ export default [
       const groupId = Number(ctx.params.id);
       const group = ctx.db.get('SELECT * FROM menu_option_groups WHERE id = ? AND tenant_id = ?', groupId, ctx.tenant.id);
       catalog.deleteOptionGroup(ctx.db, ctx.tenant.id, groupId);
-      return { redirect: `/menu/${group?.menu_item_id || ''}`, msg: 'تم الحذف' };
+      return { redirect: `/menu/${group?.menu_item_id || ''}`, msg: flash('تم الحذف', 'Deleted') };
     },
   },
   {
@@ -150,7 +150,7 @@ export default [
       const qtys = [].concat(ctx.body.qty || []);
       const lines = ids.map((id, i) => ({ stockItemId: Number(id), qty: qtys[i] })).filter((l) => l.stockItemId && parseQty(l.qty) > 0);
       catalog.setRecipe(ctx.db, ctx.tenant.id, Number(ctx.params.id), lines);
-      return { redirect: `/menu/${ctx.params.id}`, msg: 'تم حفظ الوصفة' };
+      return { redirect: `/menu/${ctx.params.id}`, msg: flash('تم حفظ الوصفة', 'Recipe saved') };
     },
   },
 
@@ -175,7 +175,7 @@ export default [
         ctx.tenant.id, ctx.body.name, ctx.body.name_en || '', ctx.body.unit || 'kg', parseMoney(ctx.body.cost),
         parseQty(ctx.body.reorder_level), new Date().toISOString(),
       );
-      return { redirect: '/stock', msg: `تمت إضافة الصنف #${r.lastInsertRowid}` };
+      return { redirect: '/stock', msg: flash(`تمت إضافة الصنف #${r.lastInsertRowid}`, `Item #${r.lastInsertRowid} added`) };
     },
   },
   {
@@ -210,14 +210,14 @@ export default [
         tenant: ctx.tenant, fromWarehouseId: Number(ctx.body.from_warehouse_id),
         toWarehouseId: Number(ctx.body.to_warehouse_id), lines, note: ctx.body.note || '', userId: ctx.user.id,
       });
-      return { redirect: '/stock/transfer', msg: 'تم التحويل' };
+      return { redirect: '/stock/transfer', msg: flash('تم التحويل', 'Transfer created') };
     },
   },
   {
     method: 'POST', path: '/stock/transfer/:id/receive', perm: 'transfers.manage',
     handler: (ctx) => {
       inventory.receiveTransfer(ctx.db, { tenant: ctx.tenant, transferId: Number(ctx.params.id), userId: ctx.user.id });
-      return { redirect: '/stock/transfer', msg: 'تم الاستلام' };
+      return { redirect: '/stock/transfer', msg: flash('تم الاستلام', 'Received') };
     },
   },
   {
@@ -274,7 +274,7 @@ export default [
       const id = inventory.countStock(ctx.db, {
         tenant: ctx.tenant, warehouseId: Number(ctx.body.warehouse_id), lines, note: ctx.body.note || '', userId: ctx.user.id,
       });
-      return { redirect: `/stock/counts/${id}`, msg: 'تم الجرد' };
+      return { redirect: `/stock/counts/${id}`, msg: flash('تم الجرد', 'Count saved') };
     },
   },
   {
@@ -310,7 +310,7 @@ export default [
         tenant: ctx.tenant, warehouseId: Number(ctx.body.warehouse_id), stockItemId: Number(ctx.body.stock_item_id),
         qty: ctx.body.qty, reason: ctx.body.reason || '', userId: ctx.user.id,
       });
-      return { redirect: '/stock', msg: 'تم تسجيل الهالك' };
+      return { redirect: '/stock', msg: flash('تم تسجيل الهالك', 'Waste recorded') };
     },
   },
 
@@ -340,7 +340,7 @@ export default [
         tenant: ctx.tenant, branchId: Number(ctx.body.branch_id) || ctx.branchId, supplierId: Number(ctx.body.supplier_id),
         lines, taxRate: ctx.body.tax_rate === '' ? null : Number(ctx.body.tax_rate), notes: ctx.body.notes || '', userId: ctx.user.id,
       });
-      return { redirect: `/purchases/${id}`, msg: 'تم حفظ أمر الشراء' };
+      return { redirect: `/purchases/${id}`, msg: flash('تم حفظ أمر الشراء', 'Purchase order saved') };
     },
   },
   {
@@ -365,14 +365,14 @@ export default [
     method: 'POST', path: '/purchases/:id/receive', perm: 'purchases.manage',
     handler: (ctx) => {
       purchasing.receivePurchase(ctx.db, { tenant: ctx.tenant, purchaseId: Number(ctx.params.id), userId: ctx.user.id });
-      return { redirect: `/purchases/${ctx.params.id}`, msg: 'تم الاستلام وتحديث المخزون' };
+      return { redirect: `/purchases/${ctx.params.id}`, msg: flash('تم الاستلام وتحديث المخزون', 'Received and stock updated') };
     },
   },
   {
     method: 'POST', path: '/purchases/:id/cancel', perm: 'purchases.manage',
     handler: (ctx) => {
       purchasing.cancelPurchase(ctx.db, { tenant: ctx.tenant, purchaseId: Number(ctx.params.id), userId: ctx.user.id });
-      return { redirect: '/purchases', msg: 'تم الإلغاء' };
+      return { redirect: '/purchases', msg: flash('تم الإلغاء', 'Canceled') };
     },
   },
 
@@ -385,7 +385,7 @@ export default [
     method: 'POST', path: '/suppliers', perm: 'suppliers.manage',
     handler: (ctx) => {
       purchasing.saveSupplier(ctx.db, ctx.tenant.id, { ...ctx.body, opening_balance_cents: parseMoney(ctx.body.opening_balance) });
-      return { redirect: '/suppliers', msg: 'تمت إضافة المورد' };
+      return { redirect: '/suppliers', msg: flash('تمت إضافة المورد', 'Supplier added') };
     },
   },
   {
@@ -411,7 +411,7 @@ export default [
         tenant: ctx.tenant, supplierId: Number(ctx.params.id), amountCents: parseMoney(ctx.body.amount),
         method: ctx.body.method || 'cash', note: ctx.body.note || '', userId: ctx.user.id,
       });
-      return { redirect: `/suppliers/${ctx.params.id}`, msg: 'تم تسجيل السداد' };
+      return { redirect: `/suppliers/${ctx.params.id}`, msg: flash('تم تسجيل السداد', 'Payment recorded') };
     },
   },
 ];

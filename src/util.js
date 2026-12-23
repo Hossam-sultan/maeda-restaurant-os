@@ -57,6 +57,11 @@ export function fmtDateTime(iso, tz = DEFAULT_TZ) {
   return `\u2066${text}\u2069`;
 }
 
+/** A message that follows the interface language: flash('عربي', 'English'). */
+export function flash(ar, en) {
+  return { ar, en };
+}
+
 /** Money: stored as integer piastres (1 EGP = 100). */
 export function money(cents, currency = 'EGP') {
   const n = Number(cents || 0) / 100;

@@ -9,7 +9,10 @@ export function layout(ctx, title, body, opts = {}) {
   const { lang, user, tenant } = ctx;
   const dir = lang === 'en' ? 'ltr' : 'rtl';
   const nav = user ? navFor(ctx) : '';
-  const flash = ctx.flash ? `<div class="flash ${esc(ctx.flashType || 'ok')}">${esc(ctx.flash)}</div>` : '';
+  // A flash message can be a plain string or an { ar, en } pair, so a message
+  // written in a route still follows the interface language.
+  const flashValue = ctx.flash && typeof ctx.flash === 'object' ? (lang === 'en' ? ctx.flash.en : ctx.flash.ar) : ctx.flash;
+  const flash = flashValue ? `<div class="flash ${esc(ctx.flashType || 'ok')}">${esc(flashValue)}</div>` : '';
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}">
 <head>
@@ -35,7 +38,7 @@ ${flash}
 <h1 class="page-title">${esc(title)}</h1>
 ${body}
 </main>
-${opts.print ? '' : '<footer class="foot no-print">مائدة — نظام إدارة المطاعم · <span dir="ltr">Maeda Restaurant OS</span></footer>'}
+${opts.print ? '' : `<footer class="foot no-print">${lang === 'en' ? 'Maeda Restaurant OS' : 'مائدة — نظام إدارة المطاعم'}</footer>`}
 <script src="/public/app.js"></script>
 </body></html>`;
 }
@@ -62,6 +65,8 @@ function navFor(ctx) {
     ['/library', t(lang, 'مكتبة التقارير', 'Data library'), can(user.role, 'library.view')],
     ['/einvoice', t(lang, 'الإيصال الإلكتروني', 'E-invoice'), can(user.role, 'reports.view')],
     ['/targets', t(lang, 'الأهداف', 'Targets'), can(user.role, 'reports.view')],
+    ['/weekly', t(lang, 'ملخص الأسبوع', 'Weekly'), can(user.role, 'reports.view')],
+    ['/branches/compare', t(lang, 'فرع مقابل فرع', 'Branches'), can(user.role, 'reports.view')],
     ['/rota', t(lang, 'جدول الورديات', 'Rota'), can(user.role, 'shifts.view')],
     ['/reservations', t(lang, 'الحجوزات', 'Bookings'), can(user.role, 'tables.manage')],
     ['/diagram', t(lang, 'خريطة النظام', 'How it works'), can(user.role, 'diagram.view')],
@@ -87,10 +92,12 @@ export function stat(label, value, sub = '') {
 }
 
 export function table(headers, rows, opts = {}) {
+  // the empty state follows the interface language unless a caller passes one
+  const empty = opts.empty ?? (opts.lang === 'en' ? 'No data' : 'لا يوجد بيانات');
   const head = headers.map((h) => `<th>${typeof h === 'string' ? esc(h) : (h && typeof h === 'object' && 'raw' in h ? h.raw : h)}</th>`).join('');
   const body = rows.length
     ? rows.map((r) => `<tr>${r.map((c) => `<td>${c === null || c === undefined ? '' : c}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${headers.length}" class="empty">${esc(opts.empty || 'لا يوجد بيانات')}</td></tr>`;
+    : `<tr><td colspan="${headers.length}" class="empty">${esc(empty)}</td></tr>`;
   return `<div class="table-wrap"><table>${`<thead><tr>${head}</tr></thead>`}<tbody>${body}</tbody></table></div>`;
 }
 

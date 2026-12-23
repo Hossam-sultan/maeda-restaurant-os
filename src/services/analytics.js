@@ -142,14 +142,14 @@ export function analytics(db, tenant, { branchId = null, days = 30 } = {}) {
 
   const alerts = [];
   for (const o of open) {
-    if (o.minutes > 120) alerts.push({ level: 'warn', text: `طلب ${o.number} مفتوح من ${o.minutes} دقيقة` });
+    if (o.minutes > 120) alerts.push({ level: 'warn', ar: `طلب ${o.number} مفتوح من ${o.minutes} دقيقة`, en: `Order ${o.number} has been open ${o.minutes} minutes` });
   }
-  if (negative.length) alerts.push({ level: 'bad', text: `${negative.length} صنف رصيده بالسالب في المخزن` });
-  if (low.length) alerts.push({ level: 'warn', text: `${low.length} صنف وصل حد إعادة الطلب` });
-  for (const c of overLimit) alerts.push({ level: 'warn', text: `العميل ${c.name} وصل ${Math.round((c.balance_cents / c.credit_limit_cents) * 100)}% من حد الائتمان` });
-  if (staleShifts.length) alerts.push({ level: 'warn', text: `${staleShifts.length} وردية مفتوحة أكتر من ١٢ ساعة` });
-  if (agingTotals.b90p > 0) alerts.push({ level: 'bad', text: `مستحق للموردين أكتر من ٩٠ يوم: ${(agingTotals.b90p / 100).toFixed(2)}` });
-  if (!shift) alerts.push({ level: 'info', text: 'مفيش وردية مفتوحة — الكاشير مش هيقدر يحصّل' });
+  if (negative.length) alerts.push({ level: 'bad', ar: `${negative.length} صنف رصيده بالسالب في المخزن`, en: `${negative.length} item(s) have a negative stock balance` });
+  if (low.length) alerts.push({ level: 'warn', ar: `${low.length} صنف وصل حد إعادة الطلب`, en: `${low.length} item(s) reached their reorder level` });
+  for (const c of overLimit) alerts.push({ level: 'warn', ar: `العميل ${c.name} وصل ${Math.round((c.balance_cents / c.credit_limit_cents) * 100)}% من حد الائتمان`, en: `Customer ${c.name} is at ${Math.round((c.balance_cents / c.credit_limit_cents) * 100)}% of their credit limit` });
+  if (staleShifts.length) alerts.push({ level: 'warn', ar: `${staleShifts.length} وردية مفتوحة أكتر من ١٢ ساعة`, en: `${staleShifts.length} shift(s) open for more than 12 hours` });
+  if (agingTotals.b90p > 0) alerts.push({ level: 'bad', ar: `مستحق للموردين أكتر من ٩٠ يوم: ${(agingTotals.b90p / 100).toFixed(2)}`, en: `Supplier debt older than 90 days: ${(agingTotals.b90p / 100).toFixed(2)}` });
+  if (!shift) alerts.push({ level: 'info', ar: 'مفيش وردية مفتوحة — الكاشير مش هيقدر يحصّل', en: 'No shift is open, so the cashier cannot take payment' });
 
   return {
     range: { from, to: today, days, branchId },

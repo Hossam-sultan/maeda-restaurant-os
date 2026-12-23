@@ -14,7 +14,8 @@
     "backup": "node --no-warnings scripts/backup.js",
     "build:css": "tailwindcss -i src/input.css -o public/tailwind.css --minify",
     "watch:css": "tailwindcss -i src/input.css -o public/tailwind.css --watch",
-    "serve": "node --no-warnings src/server.js"
+    "serve": "node --no-warnings src/server.js",
+    "package:windows": "node --no-warnings scripts/package-windows.mjs"
   },
   "devDependencies": {
     "tailwindcss": "^3.4.17"

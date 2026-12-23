@@ -11,6 +11,7 @@ import { issueCard } from './services/giftcards.js';
 import { addEntry as addRota, weekStart, weekDays } from './services/rota.js';
 import * as resv from './services/reservations.js';
 import { countStock } from './services/inventory.js';
+import * as targetsSvc from './services/targets.js';
 
 function rnd(seed) {
   let s = seed;
@@ -239,6 +240,54 @@ export function seed(db, { force = false } = {}) {
   const creditTotal = db.get('SELECT total_cents FROM sales WHERE id = ?', creditSale).total_cents;
   checkout(db, { tenant, saleId: creditSale, payments: [{ method: 'credit', amountCents: creditTotal }], userId: users.cashier });
 
+  // a second branch with its own staff, clock-ins and sales, so branch against
+  // branch has two real columns and not one plus a zero
+  let branch2 = null;
+  {
+    const bToday = localDate(now(), tenant.timezone);
+    branch2 = Number(db.run(
+      'INSERT INTO branches (tenant_id, code, name, name_en, address, phone) VALUES (?,?,?,?,?,?)',
+      tenantId, 'ZTN-N', 'زيتون — مدينة نصر', 'Zeitoun — Nasr City', '٥ شارع عباس العقاد، مدينة نصر، القاهرة', '01225757244',
+    ).lastInsertRowid);
+    db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
+      tenantId, branch2, 'ZTN-N-MAIN', 'مخزن مدينة نصر', 'Nasr City store', 'main');
+    const staff = [
+      createUser(db, { tenantId, branchId: branch2, name: 'هالة — مديرة مدينة نصر', email: 'nasr.manager@zeitoun.local', password: 'manager1234', role: 'manager', phone: '01000000012' }),
+      createUser(db, { tenantId, branchId: branch2, name: 'محمود — كاشير مدينة نصر', email: 'nasr.cashier@zeitoun.local', password: 'cashier1234', role: 'cashier', phone: '01000000013' }),
+    ];
+    const rate = [5500, 3300];
+    staff.forEach((uid, i) => {
+      db.run('INSERT INTO user_rates (tenant_id, user_id, effective_from, rate_cents, created_at) VALUES (?,?,?,?,?)',
+        tenantId, uid, addDays(bToday, -60), rate[i], now());
+      db.run('UPDATE users SET hourly_rate_cents = ? WHERE id = ?', rate[i], uid);
+    });
+    const items = db.all('SELECT id FROM menu_items WHERE tenant_id = ? AND active = 1 AND variant_of IS NULL ORDER BY id LIMIT 6', tenantId);
+    for (const back of [2, 1, 0]) {
+      const day = addDays(bToday, -back);
+      for (const [i, uid] of staff.entries()) {
+        const from = i === 0 ? '10:00' : '11:00';
+        const to = i === 0 ? '20:00' : '21:00';
+        db.run('INSERT INTO staff_clock (tenant_id, branch_id, user_id, clock_in, clock_out, work_date, note) VALUES (?,?,?,?,?,?,?)',
+          tenantId, branch2, uid, `${day}T${from}:00`, `${day}T${to}:00`, day, '');
+      }
+      for (let i = 0; i < 5; i++) {
+        const saleId = createOrder(db, { tenant, branchId: branch2, channel: i % 3 === 0 ? 'takeaway' : 'dine_in', userId: staff[1] });
+        for (let k = 0; k < 1 + (i % 3); k++) {
+          const it = items[(i + k) % items.length];
+          if (it) addLine(db, { tenant, saleId, menuItemId: it.id, qty: 1 + (k % 2), options: optsFor(it.id) });
+        }
+        const total = db.get('SELECT total_cents FROM sales WHERE id = ?', saleId).total_cents;
+        checkout(db, { tenant, saleId, payments: [{ method: i % 2 ? 'card' : 'cash', amountCents: total }], userId: staff[1] });
+        const stamp = new Date(`${day}T13:00:00Z`).toISOString();
+        db.run('UPDATE sales SET business_date = ?, created_at = ?, closed_at = ?, shift_id = NULL WHERE id = ?', day, stamp, stamp, saleId);
+        db.run('UPDATE payments SET business_date = ?, created_at = ? WHERE sale_id = ?', day, stamp, saleId);
+        db.run('UPDATE stock_moves SET business_date = ?, created_at = ? WHERE ref_type = ? AND ref_id = ?', day, stamp, 'sale', saleId);
+      }
+    }
+    createExpense(db, { tenant, branchId: branch2, category: 'rent', description: 'إيجار مدينة نصر (حصة الأسبوع)', amountCents: 100000, method: 'cash', userId: staff[0] });
+    createExpense(db, { tenant, branchId: branch2, category: 'supplies', description: 'مستلزمات تشغيل', amountCents: 30000, method: 'cash', userId: staff[0] });
+  }
+
   // an open table order waiting in the kitchen
   const openSale = createOrder(db, { tenant, branchId, channel: 'dine_in', tableId: db.get('SELECT id FROM tables_ WHERE code = ?', 'T3').id, userId: users.waiter });
   addLine(db, { tenant, saleId: openSale, menuItemId: menu['كفتة مشوية'], qty: 2, options: optsFor(menu['كفتة مشوية']) });
@@ -289,6 +338,14 @@ export function seed(db, { force = false } = {}) {
         tenantId, uid, from, cents, now());
       db.run('UPDATE users SET hourly_rate_cents = ? WHERE id = ?', cents, uid);
     }
+  }
+
+  // a monthly target on both branches, so the comparison has something to check against
+  {
+    const month = String(rotaToday).slice(0, 7);
+    const b2 = db.get("SELECT id FROM branches WHERE tenant_id = ? AND code = 'ZTN-N'", tenantId);
+    targetsSvc.set(db, { tenant, branchId, month, salesCents: 2000000, foodCostPct: 33, labourPct: 22, userId: users.owner });
+    if (b2) targetsSvc.set(db, { tenant, branchId: b2.id, month, salesCents: 900000, foodCostPct: 34, labourPct: 24, userId: users.owner });
   }
 
   // a second purchase at higher prices, so supplier price history shows a change
@@ -386,7 +443,7 @@ export function seed(db, { force = false } = {}) {
     db.run(
       `INSERT INTO targets (tenant_id, branch_id, month, sales_cents, food_cost_pct, labour_pct, created_at)
        VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id, branch_id, month) DO UPDATE SET sales_cents = excluded.sales_cents`,
-      tenantId, branchId, month, 50000000, 33, 25, now(),
+      tenantId, branchId, month, 2000000, 33, 22, now(),
     );
   }
 

@@ -42,7 +42,8 @@ export function dashboardPage(ctx, a) {
   const rangeLinks = [7, 30, 90].map((d) => `<a class="btn ${a.range.days === d ? '' : 'ghost'} sm" href="/?days=${d}">${d} ${tr('يوم', 'days')}</a>`).join(' ');
 
   const targetAlerts = (a.targetAlerts || []).map((al) => ({ level: al.kind, text: tr(al.ar, al.en) }));
-  const allAlerts = [...a.alerts, ...targetAlerts];
+  const systemAlerts = (a.alerts || []).map((al) => ({ level: al.level, text: tr(al.ar, al.en) }));
+  const allAlerts = [...systemAlerts, ...targetAlerts];
   const alerts = allAlerts.length ? `<div class="alerts">${allAlerts.map((al) => `<div class="alert ${esc(al.level)}">${esc(al.text)}</div>`).join('')}</div>` : '';
 
   const kpis = `<div class="grid stats">

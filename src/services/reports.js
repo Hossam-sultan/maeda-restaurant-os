@@ -255,7 +255,7 @@ export function forecast(db, tenantId, { days = 28, horizon = 7 } = {}) {
 // Labour cost from the time clock against an hourly rate per employee, set
 // against sales for the same days. This is the number an owner runs a
 // restaurant on: labour as a percentage of sales.
-export function labourCost(db, tenantId, from, to) {
+export function labourCost(db, tenantId, from, to, branchId = null) {
   // each shift is costed at the rate that was in force on the day it was worked,
   // so raising a wage today never rewrites last month's labour percentage
   const shifts = db.all(
@@ -265,9 +265,9 @@ export function labourCost(db, tenantId, from, to) {
                        WHERE r.user_id = c.user_id AND r.effective_from <= c.work_date
                        ORDER BY r.effective_from DESC, r.id DESC LIMIT 1), u.hourly_rate_cents, 0) AS rate_cents
        FROM staff_clock c JOIN users u ON u.id = c.user_id
-      WHERE c.tenant_id = ? AND c.work_date BETWEEN ? AND ?
+      WHERE c.tenant_id = ? AND c.work_date BETWEEN ? AND ?${branchId ? ' AND u.branch_id = ?' : ''}
       ORDER BY c.user_id, c.work_date`,
-    tenantId, from, to,
+    ...(branchId ? [tenantId, from, to, branchId] : [tenantId, from, to]),
   );
   const byUser = new Map();
   for (const row of shifts) {
@@ -298,13 +298,15 @@ export function labourCost(db, tenantId, from, to) {
   });
   const hours = Math.round(people.reduce((a, p) => a + p.hours, 0) * 100) / 100;
   const cost = people.reduce((a, p) => a + p.cost_cents, 0);
+  const branchSql = branchId ? ' AND branch_id = ?' : '';
+  const branchParams = branchId ? [branchId] : [];
   const sales = db.get(
-    "SELECT COALESCE(SUM(total_cents),0) AS t FROM sales WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'",
-    tenantId, from, to,
+    `SELECT COALESCE(SUM(total_cents),0) AS t FROM sales WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'${branchSql}`,
+    tenantId, from, to, ...branchParams,
   ).t;
   const salesExVat = db.get(
-    "SELECT COALESCE(SUM(subtotal_cents - discount_cents),0) AS t FROM sales WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'",
-    tenantId, from, to,
+    `SELECT COALESCE(SUM(subtotal_cents - discount_cents),0) AS t FROM sales WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'${branchSql}`,
+    tenantId, from, to, ...branchParams,
   ).t;
   return {
     people, hours, cost_cents: cost,
@@ -350,4 +352,144 @@ export function labourByDay(db, tenantId, from, to) {
       sales_per_hour_cents: d.hours ? Math.round(daySales / d.hours) : 0,
     };
   });
+}
+
+/**
+ * One row per branch for a period: what it sold, what the food cost, what the
+ * staff cost, what was spent, and what came out at the end. An owner reads this
+ * to decide where to put the next pound, not to admire a chart.
+ */
+export function branchCompare(db, tenant, from, to) {
+  const branches = db.all(
+    'SELECT * FROM branches WHERE tenant_id = ? AND active = 1 ORDER BY name', tenant.id,
+  );
+  const rows = branches.map((b) => {
+    const sales = rangeSales(db, tenant.id, from, to, b.id);
+    const returns = db.get(
+      'SELECT COALESCE(SUM(total_cents),0) AS t FROM sale_returns WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND branch_id = ?',
+      tenant.id, from, to, b.id,
+    ).t;
+    const expenses = db.get(
+      'SELECT COALESCE(SUM(amount_cents),0) AS t FROM expenses WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND branch_id = ?',
+      tenant.id, from, to, b.id,
+    ).t;
+    const waste = db.get(
+      `SELECT COALESCE(SUM(-m.qty * COALESCE(m.unit_cost_cents, s.cost_cents, 0)), 0) AS t
+         FROM stock_moves m LEFT JOIN stock_items s ON s.id = m.stock_item_id
+        WHERE m.tenant_id = ? AND m.branch_id = ? AND m.kind = 'waste' AND m.business_date BETWEEN ? AND ?`,
+      tenant.id, b.id, from, to,
+    ).t;
+    const labour = labourCost(db, tenant.id, from, to, b.id);
+    const net = sales.total - returns - sales.cost - labour.cost_cents - expenses - waste;
+    const target = db.get(
+      'SELECT sales_cents, food_cost_pct, labour_pct FROM targets WHERE tenant_id = ? AND branch_id = ? AND month = ?',
+      tenant.id, b.id, String(from).slice(0, 7),
+    );
+    return {
+      id: b.id, name: b.name, name_en: b.name_en, code: b.code,
+      sales_cents: sales.total, orders: sales.orders, cost_cents: sales.cost,
+      avg_ticket_cents: sales.orders ? Math.round(sales.total / sales.orders) : 0,
+      food_cost_pct: sales.total ? Math.round((sales.cost / sales.total) * 1000) / 10 : 0,
+      labour_cents: labour.cost_cents, hours: labour.hours,
+      labour_pct: sales.total ? Math.round((labour.cost_cents / sales.total) * 1000) / 10 : 0,
+      expenses_cents: expenses, waste_cents: waste, returns_cents: returns,
+      net_cents: net,
+      net_pct: sales.total ? Math.round((net / sales.total) * 1000) / 10 : 0,
+      target_sales_cents: target?.sales_cents || 0,
+      target_food_pct: target?.food_cost_pct || 0,
+      target_labour_pct: target?.labour_pct || 0,
+    };
+  });
+  const total = rows.reduce((a, r) => ({
+    sales_cents: a.sales_cents + r.sales_cents,
+    orders: a.orders + r.orders,
+    cost_cents: a.cost_cents + r.cost_cents,
+    labour_cents: a.labour_cents + r.labour_cents,
+    hours: a.hours + r.hours,
+    expenses_cents: a.expenses_cents + r.expenses_cents,
+    waste_cents: a.waste_cents + r.waste_cents,
+    returns_cents: a.returns_cents + r.returns_cents,
+    net_cents: a.net_cents + r.net_cents,
+  }), { sales_cents: 0, orders: 0, cost_cents: 0, labour_cents: 0, hours: 0, expenses_cents: 0, waste_cents: 0, returns_cents: 0, net_cents: 0 });
+  total.avg_ticket_cents = total.orders ? Math.round(total.sales_cents / total.orders) : 0;
+  total.food_cost_pct = total.sales_cents ? Math.round((total.cost_cents / total.sales_cents) * 1000) / 10 : 0;
+  total.labour_pct = total.sales_cents ? Math.round((total.labour_cents / total.sales_cents) * 1000) / 10 : 0;
+  total.net_pct = total.sales_cents ? Math.round((total.net_cents / total.sales_cents) * 1000) / 10 : 0;
+  return { rows, total, from, to };
+}
+
+/**
+ * The page an owner reads on Monday morning: last seven days, the same seven
+ * before it, and the handful of facts that decide what he does this week.
+ */
+export function weeklySummary(db, tenant, { from, to, branchId = null } = {}) {
+  const span = (a, b) => {
+    const sales = rangeSales(db, tenant.id, a, b, branchId);
+    const returns = rangeReturns(db, tenant.id, a, b);
+    const expenses = rangeExpenses(db, tenant.id, a, b);
+    const labour = labourCost(db, tenant.id, a, b, branchId);
+    const waste = db.get(
+      `SELECT COALESCE(SUM(-m.qty * COALESCE(m.unit_cost_cents, s.cost_cents, 0)),0) AS t
+         FROM stock_moves m LEFT JOIN stock_items s ON s.id = m.stock_item_id
+        WHERE m.tenant_id = ? AND m.kind = 'waste' AND m.business_date BETWEEN ? AND ?
+        ${branchId ? 'AND m.branch_id = ?' : ''}`,
+      ...(branchId ? [tenant.id, a, b, branchId] : [tenant.id, a, b]),
+    ).t;
+    const net = sales.total - returns.total - sales.cost - labour.cost_cents - expenses.total - waste;
+    return {
+      from: a, to: b,
+      sales_cents: sales.total, orders: sales.orders,
+      avg_ticket_cents: sales.orders ? Math.round(sales.total / sales.orders) : 0,
+      cost_cents: sales.cost, returns_cents: returns.total,
+      expenses_cents: expenses.total, waste_cents: waste,
+      labour_cents: labour.cost_cents, hours: labour.hours,
+      food_cost_pct: sales.total ? Math.round((sales.cost / sales.total) * 1000) / 10 : 0,
+      labour_pct: sales.total ? Math.round((labour.cost_cents / sales.total) * 1000) / 10 : 0,
+      net_cents: net,
+      net_pct: sales.total ? Math.round((net / sales.total) * 1000) / 10 : 0,
+    };
+  };
+  const thisWeek = span(from, to);
+  const prevTo = addDays(from, -1);
+  const prevFrom = addDays(prevTo, -(Math.round((new Date(to) - new Date(from)) / 86400000)));
+  const lastWeek = span(prevFrom, prevTo);
+
+  const topItems = db.all(
+    `SELECT l.name_snapshot AS name, SUM(l.qty) AS qty, SUM(l.line_total_cents) AS revenue_cents
+       FROM sale_lines l JOIN sales s ON s.id = l.sale_id
+      WHERE s.tenant_id = ? AND s.business_date BETWEEN ? AND ? AND s.status = 'paid'
+        ${branchId ? 'AND s.branch_id = ?' : ''}
+      GROUP BY l.name_snapshot ORDER BY revenue_cents DESC LIMIT 5`,
+    ...(branchId ? [tenant.id, from, to, branchId] : [tenant.id, from, to]),
+  );
+  const wasteRows = db.all(
+    `SELECT s.name AS item, ROUND(SUM(-m.qty), 3) AS qty, ROUND(SUM(-m.qty * s.cost_cents)) AS cost_cents
+       FROM stock_moves m JOIN stock_items s ON s.id = m.stock_item_id
+      WHERE m.tenant_id = ? AND m.kind = 'waste' AND m.business_date BETWEEN ? AND ?
+      GROUP BY s.id ORDER BY cost_cents DESC LIMIT 5`,
+    tenant.id, from, to,
+  );
+  const lowStock = db.all(
+    `SELECT s.id, s.name, s.unit, s.reorder_level,
+            ROUND(COALESCE((SELECT SUM(sl.qty) FROM stock_levels sl JOIN warehouses w ON w.id = sl.warehouse_id
+                             WHERE w.tenant_id = s.tenant_id AND sl.stock_item_id = s.id),0),3) AS qty
+       FROM stock_items s WHERE s.tenant_id = ? AND s.active = 1`, tenant.id,
+  ).filter((r) => r.qty <= r.reorder_level);
+  const counts = db.all(
+    `SELECT c.id, c.created_at, w.name AS warehouse,
+            COALESCE(SUM((l.counted_qty - l.system_qty) * l.unit_cost_cents),0) AS variance_cents
+       FROM stock_counts c LEFT JOIN stock_count_lines l ON l.count_id = c.id
+       LEFT JOIN warehouses w ON w.id = c.warehouse_id
+      WHERE c.tenant_id = ? AND c.created_at BETWEEN ? AND ?
+      GROUP BY c.id ORDER BY c.created_at DESC`,
+    tenant.id, `${from}T00:00:00`, `${to}T23:59:59`,
+  );
+  const priceMoves = db.all(
+    `SELECT p.stock_item_id, s.name, p.unit_cost_cents, p.purchased_at
+       FROM supplier_prices p JOIN stock_items s ON s.id = p.stock_item_id
+      WHERE p.tenant_id = ? AND p.purchased_at BETWEEN ? AND ?
+      ORDER BY p.purchased_at DESC LIMIT 5`,
+    tenant.id, `${from}T00:00:00`, `${to}T23:59:59`,
+  );
+  return { thisWeek, lastWeek, topItems, wasteRows, lowStock, counts, priceMoves };
 }

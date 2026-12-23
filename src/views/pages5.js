@@ -209,6 +209,7 @@ export function einvoicePage(ctx, { docs, sums, from, to, mismatched = [], sales
   `);
 }
 
+// i18n-exempt: weekday names used only when the interface is Arabic
 const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const EN_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -397,6 +398,7 @@ export function reservationsPage(ctx, { date, reservations, waitlist, stats, tab
 
 export function importPage(ctx, { kind = 'menu', preview = null, csv = '', done = null }) {
   const lang = ctx.lang;
+  // i18n-exempt: sample file contents, not interface text
   const sample = kind === 'menu'
     ? 'name,price,category,name_en,station\nكفتة,180,مشويات,Kofta,grill\nبيبسي,25,مشروبات,Pepsi,bar'
     : 'name,unit,cost,reorder,qty\nلحمة مفرومة,kg,320,10,25\nجبنة شيدر,kg,280,5,12';
@@ -482,5 +484,135 @@ export function targetsPage(ctx, { branches, branchId, month, progress, target }
         ${progress.sales_behind ? `<div class="alert warn">${t(lang, 'المبيعات ورا المسار المطلوب للهدف', 'Sales are behind the pace the target needs')}</div>` : ''}
       </div>` : `<div class="alerts"><div class="alert ok">${t(lang, 'كله داخل الحدود', 'Everything is inside its line')}</div></div>`}
     `) : card(t(lang, 'مفيش هدف', 'No target yet'), `<p class="muted">${t(lang, 'حدد هدف الشهر فوق عشان النظام يتابع المسار ويطلع تنبيه.', 'Set a target above so the system can follow the pace and raise an alert.')}</p>`)}
+  `);
+}
+
+// Branch against branch: the same month side by side, so an owner can see which
+// one carries the other and where the money is going.
+export function branchComparePage(ctx, { data, month, from, to, months }) {
+  const lang = ctx.lang;
+  const m = (c) => money(c);
+  const pct = (v) => `${v}%`;
+  const cell = (v, target, good) => {
+    const cls = target ? (good ? 'ok' : 'bad') : '';
+    return cls ? `<span class="num ${cls === 'bad' ? 'neg' : ''}">${v}</span>` : `<span class="num">${v}</span>`;
+  };
+  const rows = data.rows.map((r) => [
+    `<a href="/targets?branch=${r.id}&month=${month}">${esc(lang === 'en' && r.name_en ? r.name_en : r.name)}</a>`,
+    `<span class="num">${m(r.sales_cents)}</span>`,
+    `<span class="num">${r.orders}</span>`,
+    `<span class="num">${m(r.avg_ticket_cents)}</span>`,
+    cell(pct(r.food_cost_pct), r.target_food_pct, r.food_cost_pct <= r.target_food_pct),
+    cell(pct(r.labour_pct), r.target_labour_pct, r.labour_pct <= r.target_labour_pct),
+    `<span class="num">${m(r.expenses_cents)}</span>`,
+    `<span class="num ${r.net_cents < 0 ? 'neg' : ''}">${m(r.net_cents)}</span>`,
+    `<span class="num ${r.net_pct < 0 ? 'neg' : ''}">${pct(r.net_pct)}</span>`,
+    r.target_sales_cents ? `<span class="num">${m(r.target_sales_cents)}</span><div class="small muted">${Math.round((r.sales_cents / r.target_sales_cents) * 100)}%</div>` : `<span class="muted small">—</span>`,
+  ]);
+  const t = data.total;
+  rows.push([
+    `<strong>${t_('الإجمالي', 'Total')}</strong>`,
+    `<strong class="num">${m(t.sales_cents)}</strong>`,
+    `<strong class="num">${t.orders}</strong>`,
+    `<strong class="num">${m(t.avg_ticket_cents)}</strong>`,
+    `<strong class="num">${pct(t.food_cost_pct)}</strong>`,
+    `<strong class="num">${pct(t.labour_pct)}</strong>`,
+    `<strong class="num">${m(t.expenses_cents)}</strong>`,
+    `<strong class="num ${t.net_cents < 0 ? 'neg' : ''}">${m(t.net_cents)}</strong>`,
+    `<strong class="num ${t.net_pct < 0 ? 'neg' : ''}">${pct(t.net_pct)}</strong>`,
+    '',
+  ]);
+  function t_(ar, en) { return lang === 'en' ? en : ar; }
+  const monthPicker = `<form method="get" action="/branches/compare" class="row no-print">
+    <div class="field small"><label>${t_( 'الشهر', 'Month')}</label>
+      <select name="month">${months.map((mo) => `<option value="${mo}"${mo === month ? ' selected' : ''}>${mo}</option>`).join('')}</select></div>
+    <button class="btn">${t_('اعرض', 'Show')}</button></form>`;
+  return layout(ctx, t_('فرع مقابل فرع', 'Branch against branch'), `
+    <div class="actions no-print" style="margin-bottom:.8rem">
+      <a class="btn ghost sm" href="/targets">${t_('الأهداف', 'Targets')}</a>
+      <a class="btn ghost sm" href="/reports/profit">${t_('الأرباح', 'Profit')}</a>
+    </div>
+    ${monthPicker}
+    ${card(`${t_('الفروع', 'Branches')} · \u2066${from} → ${to}\u2069`, table(
+      [t_('الفرع', 'Branch'), t_('المبيعات', 'Sales'), t_('أوردرات', 'Orders'), t_('متوسط الفاتورة', 'Avg ticket'),
+        t_('تكلفة الأكل', 'Food cost'), t_('العمالة', 'Labour'), t_('مصروفات', 'Expenses'),
+        t_('الصافي', 'Net'), t_('هامش الصافي', 'Net %'), t_('الهدف', 'Target')],
+      rows, { empty: t_('مفيش فروع', 'No branches') },
+    ))}
+    <p class="small muted">${t_('الصافي = المبيعات − المرتجعات − تكلفة المكونات − العمالة − المصروفات − الهالك. الأرقام كلها بعد خصم ضريبة القيمة المضافة حيث تنطبق.',
+      'Net = sales − returns − ingredient cost − labour − expenses − waste. Targets come from the monthly target page and are compared where they are set.')}</p>
+  `);
+}
+
+// The Monday-morning page: last seven days against the seven before, then the
+// few things that need a decision this week.
+export function weeklyPage(ctx, { data, from, to }) {
+  const lang = ctx.lang;
+  const w = data.thisWeek;
+  const p = data.lastWeek;
+  const delta = (now, before) => {
+    if (!before) return `<span class="small muted">—</span>`;
+    const diff = Math.round(((now - before) / before) * 1000) / 10;
+    if (!Number.isFinite(diff) || diff === 0) return `<span class="small muted">${t(lang, 'زيها', 'flat')}</span>`;
+    return `<span class="small ${diff < 0 ? 'neg' : 'ok'}">${diff > 0 ? '+' : ''}${diff}%</span>`;
+  };
+  const kpi = (label, value, before, sub = '') => `<div class="stat"><div class="small muted">${label}</div>
+    <div class="num" style="font-size:1.5rem;font-weight:700">${value}</div>
+    <div>${delta(typeof value === 'string' ? 0 : value, before)} ${sub}</div></div>`;
+  return layout(ctx, t(lang, 'ملخص الأسبوع', 'The week in numbers'), `
+    <div class="actions no-print" style="margin-bottom:.8rem">
+      <a class="btn ghost sm" href="/branches/compare">${t(lang, 'فرع مقابل فرع', 'Branches')}</a>
+      <a class="btn ghost sm" href="/reports/profit">${t(lang, 'الأرباح', 'Profit')}</a>
+      <button class="btn ghost sm" onclick="window.print()">${t(lang, 'اطبع', 'Print')}</button>
+    </div>
+    <div class="grid stats">
+      <div class="stat"><div class="small muted">${t(lang, 'المبيعات', 'Sales')}</div>
+        <div class="num" style="font-size:1.5rem;font-weight:700">${money(w.sales_cents)}</div>
+        <div>${delta(w.sales_cents, p.sales_cents)} <span class="small muted">${t(lang, 'عن الأسبوع اللي فات', 'vs last week')}</span></div></div>
+      <div class="stat"><div class="small muted">${t(lang, 'أوردرات', 'Orders')}</div>
+        <div class="num" style="font-size:1.5rem;font-weight:700">${w.orders}</div>
+        <div>${delta(w.orders, p.orders)}</div></div>
+      <div class="stat"><div class="small muted">${t(lang, 'متوسط الفاتورة', 'Average ticket')}</div>
+        <div class="num" style="font-size:1.5rem;font-weight:700">${money(w.avg_ticket_cents)}</div>
+        <div>${delta(w.avg_ticket_cents, p.avg_ticket_cents)}</div></div>
+      <div class="stat"><div class="small muted">${t(lang, 'الصافي', 'Net')}</div>
+        <div class="num ${w.net_cents < 0 ? 'neg' : ''}" style="font-size:1.5rem;font-weight:700">${money(w.net_cents)}</div>
+        <div>${delta(w.net_cents, p.net_cents)} <span class="small muted">${w.net_pct}%</span></div></div>
+    </div>
+    ${card(`${t(lang, 'الأسبوع', 'Week')} · \u2066${from} → ${to}\u2069`, table(
+      [t(lang, '', ''), t(lang, 'الأسبوع', 'This week'), t(lang, 'اللي فات', 'Last week')],
+      [
+        [t(lang, 'المبيعات', 'Sales'), `<span class="num">${money(w.sales_cents)}</span>`, `<span class="num">${money(p.sales_cents)}</span>`],
+        [t(lang, 'تكلفة المكونات', 'Food cost'), `<span class="num">${money(w.cost_cents)} (${w.food_cost_pct}%)</span>`, `<span class="num">${money(p.cost_cents)} (${p.food_cost_pct}%)</span>`],
+        [t(lang, 'العمالة', 'Labour'), `<span class="num">${money(w.labour_cents)} (${w.labour_pct}%)</span>`, `<span class="num">${money(p.labour_cents)} (${p.labour_pct}%)</span>`],
+        [t(lang, 'مصروفات', 'Expenses'), `<span class="num">${money(w.expenses_cents)}</span>`, `<span class="num">${money(p.expenses_cents)}</span>`],
+        [t(lang, 'هالك', 'Waste'), `<span class="num">${money(w.waste_cents)}</span>`, `<span class="num">${money(p.waste_cents)}</span>`],
+        [t(lang, 'مرتجعات', 'Returns'), `<span class="num">${money(w.returns_cents)}</span>`, `<span class="num">${money(p.returns_cents)}</span>`],
+        [`<strong>${t(lang, 'الصافي', 'Net')}</strong>`, `<strong class="num ${w.net_cents < 0 ? 'neg' : ''}">${money(w.net_cents)}</strong>`, `<strong class="num ${p.net_cents < 0 ? 'neg' : ''}">${money(p.net_cents)}</strong>`],
+      ],
+    ))}
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem">
+      ${card(t(lang, 'أكتر ٥ أصناف مبيعاً', 'Top five items'), table(
+        [t(lang, 'الصنف', 'Item'), t(lang, 'كمية', 'Qty'), t(lang, 'إيراد', 'Revenue')],
+        data.topItems.map((r) => [esc(r.name), `<span class="num">${r.qty}</span>`, `<span class="num">${money(r.revenue_cents)}</span>`]),
+        { empty: t(lang, 'مفيش مبيعات', 'No sales') },
+      ))}
+      ${card(t(lang, 'محتاج طلب', 'Needs ordering'), table(
+        [t(lang, 'الصنف', 'Item'), t(lang, 'الرصيد', 'On hand'), t(lang, 'حد الطلب', 'Reorder at')],
+        data.lowStock.slice(0, 8).map((r) => [esc(r.name), `<span class="num">${r.qty} ${esc(r.unit)}</span>`, `<span class="num">${r.reorder_level}</span>`]),
+        { empty: t(lang, 'كله فوق الحد', 'Everything above its reorder level') },
+      ))}
+      ${card(t(lang, 'هالك الأسبوع', 'Waste this week'), table(
+        [t(lang, 'الصنف', 'Item'), t(lang, 'كمية', 'Qty'), t(lang, 'تكلفة', 'Cost')],
+        data.wasteRows.map((r) => [esc(r.item), `<span class="num">${r.qty}</span>`, `<span class="num">${money(r.cost_cents)}</span>`]),
+        { empty: t(lang, 'مفيش هالك مسجل', 'Nothing recorded') },
+      ))}
+      ${card(t(lang, 'جرد الأسبوع', 'Counts this week'), table(
+        [t(lang, 'المخزن', 'Warehouse'), t(lang, 'الفرق', 'Difference')],
+        data.counts.map((r) => [`<a href="/stock/counts/${r.id}">${esc(r.warehouse || '')}</a>`,
+          `<span class="num ${r.variance_cents < 0 ? 'neg' : ''}">${money(r.variance_cents)}</span>`]),
+        { empty: t(lang, 'مفيش جرد', 'No counts') },
+      ))}
+    </div>
   `);
 }

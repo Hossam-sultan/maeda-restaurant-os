@@ -131,6 +131,23 @@ export function createApp({ db, log = true } = {}) {
         }
       }
 
+      // An empty database means setup was never run. Say so in plain words
+      // instead of failing every screen with a database error.
+      if (url.pathname !== '/health' && database.get('SELECT COUNT(*) AS n FROM tenants').n === 0) {
+        sendHtml(res, `<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8">
+          <title>Maeda</title>
+          <body style="font-family:system-ui;max-width:34rem;margin:4rem auto;line-height:1.7;padding:0 1rem">
+          <h1>مائدة — لسه ما اتنصّبتش</h1>
+          <p>قاعدة البيانات فاضية. شغّل <code>start.cmd</code> على ويندوز، أو
+          <code>node scripts/setup.js</code> من سطر الأوامر، وبعدها افتح الصفحة تاني.</p>
+          <hr>
+          <h2 style="font-size:1.1rem">Maeda is not set up yet</h2>
+          <p>The database is empty. Run <code>start.cmd</code> on Windows, or
+          <code>node scripts/setup.js</code> from a terminal, then reload this page.</p>
+          </body></html>`, 200);
+        return;
+      }
+
       const route = ROUTES.find((r) => r.method === req.method && r.regex.test(url.pathname));
       if (!route) {
         const body = layout({ lang, user, tenant: user ? database.get('SELECT * FROM tenants WHERE id = ?', user.tenant_id) : null },

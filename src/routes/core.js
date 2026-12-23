@@ -1,4 +1,4 @@
-import { parseMoney, localDate, money } from '../util.js';
+import { parseMoney, localDate, money, flash } from '../util.js';
 import { DEMO, DEMO_LOGINS } from '../demo.js';
 import { login, logout, verifyPasswordFor } from '../auth.js';
 import { audit } from '../db.js';
@@ -227,7 +227,7 @@ export default [
     method: 'GET', path: '/orders/:id', perm: 'orders.view',
     handler: (ctx) => {
       const order = sales.saleRow(ctx.db, ctx.tenant.id, Number(ctx.params.id));
-      if (!order) return { html: layout(ctx, '404', '<p>الطلب مش موجود</p>'), status: 404 };
+      if (!order) return { html: layout(ctx, '404', `<p>${t(ctx.lang, 'الطلب مش موجود', 'Order not found')}</p>`), status: 404 };
       const lines = sales.saleLines(ctx.db, order.id);
       const returns = ctx.db.all('SELECT * FROM sale_returns WHERE sale_id = ? ORDER BY id', order.id);
       return {
@@ -317,7 +317,7 @@ export default [
     method: 'POST', path: '/orders/:id/split-seats', perm: 'orders.manage',
     handler: (ctx) => {
       const created = sales.splitBySeat(ctx.db, { tenant: ctx.tenant, saleId: Number(ctx.params.id), userId: ctx.user.id });
-      return { redirect: `/orders/${created[0].saleId}`, msg: `اتعمل ${created.length} فاتورة للمقاعد` };
+      return { redirect: `/orders/${created[0].saleId}`, msg: flash(`اتعمل ${created.length} فاتورة للمقاعد`, `${created.length} seat bill(s) created`) };
     },
   },
   {

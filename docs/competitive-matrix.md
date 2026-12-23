@@ -84,8 +84,8 @@ The first pass weighted the till. This section weights the tools an owner opens 
 | Stock count variance history (who counted, what the difference cost) | Toast, Square, Lightspeed | **Done.** Every count is kept with the system quantity, the counted one and the unit cost of that day; a history page totals shortage and surplus, and each count opens its own lines. | **Done** |
 | Targets and budgets per month (sales, food cost, labour) | Toast, Square | None | **Build** |
 | Alerts when a line is crossed (food cost, labour, cash variance, low stock, big discount) | Toast, Square, Loyverse (low stock only) | Low stock only, on the dashboard | **Build** |
-| Branch against branch comparison | Toast (Location Overview), Lightspeed (location reporting), Foodics | Owner can switch branch; there is no side-by-side comparison | **Build** |
-| A weekly owner summary (the numbers an owner reads Monday morning) | Toast (weekly dashboard) | Daily dashboard only | **Build** |
+| Branch against branch comparison | Toast (Location Overview), Lightspeed (location reporting), Foodics | **Done.** One page, one month, one row per branch: sales, orders, average ticket, food cost, labour, expenses, net and net margin, against that branch's target, with a total row. | **Done** |
+| A weekly owner summary (the numbers an owner reads Monday morning) | Toast (weekly dashboard) | **Done.** One page: the last seven days against the seven before, top items, what needs ordering, waste, counts, and the net. | **Done** |
 | Custom report builder | Square, Toast | Fixed 14 reports plus 19 SQL entries | **Leave out** | The SQL library is the answer for a power user; a builder is a month of work for a feature most owners never open. |
 | Scheduled report emails | Toast, Square | None | **Leave out for now** | Needs an email provider account; the weekly page covers the need until a client asks. |
 | Benchmark against other restaurants | Toast (US only) | None | **Leave out** | Requires aggregated customer data we do not have and should not ask for. |
@@ -97,6 +97,8 @@ The first pass weighted the till. This section weights the tools an owner opens 
 2. **Targets and alerts**: a monthly target per branch (sales, food cost %, labour %), with a line on the dashboard when one is missed.
 3. **Supplier price history**: every received purchase line kept per supplier and item, with the last price, the change and the cheapest supplier for that item.
 4. **Count variance history**: done - every count kept as a record with its costed difference and who did it.
-5. **Branch against branch** and a **weekly owner summary** that pulls the above into one page.
+5. **Branch against branch** and the **weekly owner summary**: done.
+
+**Delivery on the restaurant's own computer.** None of the five sells a Windows build you own: all are cloud subscriptions. `npm run package:windows` builds a folder with a launcher, a backup command and two READMEs (Arabic and English), needs only Node.js on the machine, and runs on the restaurant's own hardware with no internet. This is a gap none of the competitors can close.
 
 Ordering reason: labour percentage and targets are the two numbers an owner quotes when deciding whether to keep a system; supplier price history is what he cannot get from a cheap POS; the branch comparison and the weekly page are what he shows his partner.

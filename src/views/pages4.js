@@ -18,7 +18,7 @@ export const REPORT_LIST = [
   { key: 'vat', ar: 'الضريبة', en: 'VAT summary', perm: 'reports.view' },
   { key: 'pnl', ar: 'الأرباح والخسائر', en: 'Profit & loss', perm: 'reports.view' },
   { key: 'menu-engineering', ar: 'هندسة المنيو (نجوم وكلاب)', en: 'Menu engineering', perm: 'reports.view' },
-  { key: 'hours', ar: 'ساعات العمل', en: 'Labour hours', perm: 'reports.daily' },
+  { key: 'labour-hours', ar: 'ساعات العمل', en: 'Labour hours', perm: 'reports.daily' },
   { key: 'forecast', ar: 'توقع المبيعات', en: 'Sales forecast', perm: 'reports.view' },
 ];
 
