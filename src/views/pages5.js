@@ -2,6 +2,7 @@ import { esc, money, fmtDate, fmtDateTime } from '../util.js';
 import { layout, card, stat, table, statusBadge, t, csrfField, select, badge } from './layout.js';
 import { ROLES } from '../auth.js';
 import { CHANNELS } from '../services/sales.js';
+import { RES_STATUS } from '../services/reservations.js';
 
 export function settingsPage(ctx, { tenant, branches, usersCount }) {
   const lang = ctx.lang;
@@ -299,5 +300,94 @@ export function rotaPage(ctx, { start, days, people, grid, coverage, planned, pr
       [t(lang, 'الموظف', 'Employee'), t(lang, 'الدور', 'Role'), t(lang, 'مجدول', 'Planned'), t(lang, 'فعلي (بصمة)', 'Actual (clock)'), t(lang, 'الفرق', 'Difference')],
       plannedRows, { empty: t(lang, 'مفيش بيانات حضور في الفترة', 'No clock data in this range') },
     ))}
+  `);
+}
+
+export function reservationsPage(ctx, { date, reservations, waitlist, stats, tables, weekAhead, prev, next, today }) {
+  const lang = ctx.lang;
+  const st = (s) => RES_STATUS[s] || { ar: s, en: s, kind: '' };
+  const rows = reservations.map((r) => [
+    `<span class="mono" dir="ltr">${esc(r.time)}</span>`,
+    `${esc(r.name)}${r.phone ? `<div class="small muted" dir="ltr">${esc(r.phone)}</div>` : ''}`,
+    `<span class="num">${r.party_size}</span>`,
+    esc(r.table_code || '—'),
+    badge(lang === 'en' ? st(r.status).en : st(r.status).ar, st(r.status).kind),
+    `<div class="actions" style="margin:0;gap:.25rem">
+      ${r.status === 'booked' ? `<form method="post" action="/reservations/${r.id}/status" style="margin:0">${csrfField(ctx)}<input type="hidden" name="status" value="seated"><button class="btn sm">${t(lang, 'قعّد', 'Seat')}</button></form>
+        <form method="post" action="/reservations/${r.id}/status" style="margin:0">${csrfField(ctx)}<input type="hidden" name="status" value="no_show"><button class="btn sm ghost">${t(lang, 'مجاش', 'No-show')}</button></form>
+        <form method="post" action="/reservations/${r.id}/status" style="margin:0">${csrfField(ctx)}<input type="hidden" name="status" value="cancelled"><button class="btn sm ghost">${t(lang, 'ألغي', 'Cancel')}</button></form>` : ''}
+      ${r.status === 'booked' && !r.table_code ? `<form method="post" action="/reservations/${r.id}/table" class="inline" style="margin:0">${csrfField(ctx)}
+        ${select('table_id', tables.map((x) => ({ value: x.id, label: `${x.code} · ${x.seats}` })), '', { placeholder: t(lang, 'طاولة', 'Table') })}
+        <button class="btn sm ghost">${t(lang, 'ظبط', 'Set')}</button></form>` : ''}
+    </div>`,
+  ]);
+
+  const wl = waitlist.map((w, i) => {
+    const waited = Math.max(0, Math.round((Date.now() - new Date(w.created_at)) / 60000));
+    const late = w.quoted_minutes && waited > w.quoted_minutes;
+    return [
+      `<span class="num">${i + 1}</span>`,
+      `${esc(w.name)}${w.phone ? `<div class="small muted" dir="ltr">${esc(w.phone)}</div>` : ''}`,
+      `<span class="num">${w.party_size}</span>`,
+      `<span class="num">${waited}</span>`,
+      `<span class="num">${w.quoted_minutes || '—'}</span>`,
+      late ? badge(t(lang, 'فات وقته', 'Over'), 'bad') : badge(t(lang, 'مستني', 'Waiting'), 'warn'),
+      `<div class="actions" style="margin:0;gap:.25rem">
+        <form method="post" action="/waitlist/${w.id}/status" style="margin:0">${csrfField(ctx)}<input type="hidden" name="status" value="seated"><button class="btn sm">${t(lang, 'قعّد', 'Seat')}</button></form>
+        <form method="post" action="/waitlist/${w.id}/status" style="margin:0">${csrfField(ctx)}<input type="hidden" name="status" value="left"><button class="btn sm ghost">${t(lang, 'مشي', 'Left')}</button></form>
+      </div>`,
+    ];
+  });
+
+  return layout(ctx, t(lang, 'الحجوزات والانتظار', 'Bookings & waitlist'), `
+    <div class="actions no-print">
+      <a class="btn ghost sm" href="/reservations?date=${esc(prev)}">← ${t(lang, 'اليوم اللي فات', 'Previous day')}</a>
+      <span class="badge">${esc(date)}${date === today ? ` · ${t(lang, 'النهاردة', 'today')}` : ''}</span>
+      <a class="btn ghost sm" href="/reservations?date=${esc(next)}">${t(lang, 'اليوم اللي بعده', 'Next day')} →</a>
+      <a class="btn ghost sm" href="/reservations?date=${esc(today)}">${t(lang, 'النهاردة', 'Today')}</a>
+    </div>
+
+    <div class="grid stats">
+      ${stat(t(lang, 'حجوزات اليوم', "Today's bookings"), String(reservations.filter((r) => r.status !== 'cancelled').length))}
+      ${stat(t(lang, 'أفراد محجوزين', 'Guests booked'), String(reservations.filter((r) => r.status !== 'cancelled').reduce((a, r) => a + r.party_size, 0)))}
+      ${stat(t(lang, 'مجاش', 'No-shows'), String(reservations.filter((r) => r.status === 'no_show').length), '', reservations.some((r) => r.status === 'no_show') ? 'bad' : '')}
+      ${stat(t(lang, 'مستنيين دلوقتي', 'Waiting now'), String(stats.waiting), `${stats.guestsWaiting} ${t(lang, 'فرد', 'guests')}`)}
+      ${stat(t(lang, 'متوسط الانتظار', 'Average wait'), stats.avgWaitMinutes === null ? '—' : `${stats.avgWaitMinutes} ${t(lang, 'دقيقة', 'min')}`)}
+      ${stat(t(lang, 'أطول انتظار', 'Longest wait'), `${stats.longestWaitMinutes} ${t(lang, 'دقيقة', 'min')}`, '', stats.longestWaitMinutes > 30 ? 'warn' : '')}
+    </div>
+
+    ${card(t(lang, 'حجوزات اليوم', "The day's bookings"), table(
+      [t(lang, 'الوقت', 'Time'), t(lang, 'الاسم', 'Name'), t(lang, 'أفراد', 'Party'), t(lang, 'الطاولة', 'Table'), t(lang, 'الحالة', 'Status'), ''],
+      rows, { empty: t(lang, 'مفيش حجوزات في اليوم ده', 'No bookings this day') },
+    ))}
+
+    ${card(t(lang, 'احجز', 'Take a booking'), `<form method="post" action="/reservations" class="row">${csrfField(ctx)}
+      <input type="hidden" name="date" value="${esc(date)}">
+      <div class="field"><label>${t(lang, 'الاسم', 'Name')}</label><input name="name" required></div>
+      <div class="field"><label>${t(lang, 'التليفون', 'Phone')}</label><input name="phone" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'أفراد', 'Party')}</label><input name="party_size" value="2" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'الوقت', 'Time')}</label><input type="time" name="time" value="20:00" required></div>
+      <div class="field small"><label>${t(lang, 'الطاولة', 'Table')}</label>
+        ${select('table_id', tables.map((x) => ({ value: x.id, label: `${x.code} · ${x.seats}` })), '', { placeholder: t(lang, 'تلقائي', 'Automatic') })}</div>
+      <div class="field"><label>${t(lang, 'ملاحظة', 'Note')}</label><input name="note"></div>
+      <button class="btn">${t(lang, 'احجز', 'Book')}</button>
+    </form>
+    <p class="small muted">${t(lang, 'لو مفيش طاولة متاحة في نفس الوقت، النظام بيدور على أصغر طاولة فاضية تكفي العدد. الحجز بيمسك الطاولة ساعة ونص.', 'If no table is free at that time the system picks the smallest one that fits. A booking holds its table for 90 minutes.')}</p>`)}
+
+    ${card(t(lang, 'قائمة الانتظار', 'The door queue'), table(
+      [t(lang, 'الدور', '#'), t(lang, 'الاسم', 'Name'), t(lang, 'أفراد', 'Party'), t(lang, 'مستني (د)', 'Waited (min)'), t(lang, 'قالنا (د)', 'Quoted (min)'), t(lang, 'الحالة', 'Status'), ''],
+      wl, { empty: t(lang, 'مفيش حد مستني', 'Nobody waiting') },
+    ) + `<form method="post" action="/waitlist" class="row">${csrfField(ctx)}
+      <div class="field"><label>${t(lang, 'الاسم', 'Name')}</label><input name="name" required></div>
+      <div class="field"><label>${t(lang, 'التليفون', 'Phone')}</label><input name="phone" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'أفراد', 'Party')}</label><input name="party_size" value="2" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'الانتظار المتوقع (د)', 'Quoted wait (min)')}</label><input name="quoted_minutes" value="20" dir="ltr"></div>
+      <button class="btn">${t(lang, 'ضيف للانتظار', 'Add to queue')}</button>
+    </form>`)}
+
+    ${weekAhead.length ? card(t(lang, 'الأسبوع الجاي', 'The week ahead'), table(
+      [t(lang, 'اليوم', 'Day'), t(lang, 'حجوزات', 'Bookings'), t(lang, 'أفراد', 'Guests'), t(lang, 'مجاش', 'No-shows')],
+      weekAhead.map((w) => [esc(w.date), String(w.bookings), String(w.guests), String(w.no_shows)]),
+    )) : ''}
   `);
 }

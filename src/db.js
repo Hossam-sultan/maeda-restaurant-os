@@ -55,6 +55,16 @@ export function openDb(file = process.env.MAEDA_DB || path.join(__dirname, '..',
     id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL, name TEXT NOT NULL, name_en TEXT NOT NULL DEFAULT '',
     price_cents INTEGER NOT NULL DEFAULT 0, stock_item_id INTEGER, qty REAL NOT NULL DEFAULT 0,
     sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS reservations (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, branch_id INTEGER NOT NULL,
+    name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', party_size INTEGER NOT NULL DEFAULT 2,
+    date TEXT NOT NULL, time TEXT NOT NULL, table_id INTEGER, status TEXT NOT NULL DEFAULT 'booked',
+    note TEXT NOT NULL DEFAULT '', sale_id INTEGER, created_at TEXT NOT NULL, created_by INTEGER)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS waitlist (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, branch_id INTEGER NOT NULL,
+    name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', party_size INTEGER NOT NULL DEFAULT 2,
+    quoted_minutes INTEGER NOT NULL DEFAULT 20, status TEXT NOT NULL DEFAULT 'waiting',
+    note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, seated_at TEXT, created_by INTEGER)`);
   db.exec(`CREATE TABLE IF NOT EXISTS rota_shifts (
     id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, branch_id INTEGER, user_id INTEGER NOT NULL,
     work_date TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,

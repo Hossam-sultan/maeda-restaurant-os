@@ -257,7 +257,7 @@ export function start({ port = process.env.PORT || 3000, dbFile } = {}) {
   const db = openDb(dbFile);
   const server = createApp({ db });
   server.listen(port, () => {
-    console.log(`Maeda / مائدة running on http://localhost:${port}`);
+    console.log(`Maeda Restaurant OS running on http://localhost:${port}`);
   });
   return { server, db };
 }

@@ -7,7 +7,7 @@ Signed up at <https://loyverse.com/en/signup> with `hossamsultan11+loyverse@gmai
 What the real back office showed:
 - Left rail modules: Items, Inventory management, Employees, Customers, Reports, Integrations, Settings, Help.
 - A first-run "Feature settings" screen with switches, each with its own help link: Shifts, Time clock, Open tickets, Kitchen printers, Customer displays, Dining options (dine-in/takeout/delivery), Low stock notifications (daily email), Negative stock alerts, Weight-embedded barcodes.
-- Their UI localised itself to Arabic once the account was created (the setup guide card read "دليل الإعداد — 9 steps").
+- Their UI localised itself to Arabic once the account was created (the setup guide card read "Setup guide — 9 steps" in Arabic).
 - The account is empty on creation: no demo data, and the demo account link on their site did not resolve.
 
 The onboarding modal blocked deeper screens (reports/inventory lists) before the run ended, so the comparison below is: their published feature list + what the real account showed.

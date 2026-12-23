@@ -12,12 +12,13 @@ import * as timeclock from '../services/timeclock.js';
 import * as giftcards from '../services/giftcards.js';
 import * as einvoice from '../services/einvoice.js';
 import * as rota from '../services/rota.js';
+import * as reservations from '../services/reservations.js';
 import { LIBRARY, findEntry, searchLibrary, runEntry, entryCsv } from '../library.js';
 import {
   customersPage, customerPage, expensesPage, shiftsPage, shiftPage, zReportPage, auditPage, giftCardsPage,
 } from '../views/pages3.js';
 import { reportsPage, reportPage, libraryPage, libraryEntryPage, diagramPage, REPORT_LIST } from '../views/pages4.js';
-import { settingsPage, usersPage, portalPage, portalOrderPage, qrMenuPage, timeclockPage, einvoicePage, rotaPage } from '../views/pages5.js';
+import { settingsPage, usersPage, portalPage, portalOrderPage, qrMenuPage, timeclockPage, einvoicePage, rotaPage, reservationsPage } from '../views/pages5.js';
 import { layout, t } from '../views/layout.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -409,6 +410,78 @@ export default [
       return {
         html: einvoicePage(ctx, { docs, sums, from, to, mismatched, salesTotal }),
       };
+    },
+  },
+
+  // ---------- bookings & waitlist ----------
+  {
+    method: 'GET', path: '/reservations', perm: 'tables.manage',
+    handler: (ctx) => {
+      const today = localDate(new Date().toISOString(), ctx.tenant.timezone);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('date') || '') ? ctx.query.get('date') : today;
+      return {
+        html: reservationsPage(ctx, {
+          date, today,
+          reservations: reservations.list(ctx.db, ctx.tenant.id, ctx.branchId, date),
+          waitlist: reservations.waitlist(ctx.db, ctx.tenant.id, ctx.branchId),
+          stats: reservations.waitlistStats(ctx.db, ctx.tenant, ctx.branchId),
+          tables: salesSvc.tables(ctx.db, ctx.tenant.id, ctx.branchId),
+          weekAhead: reservations.week(ctx.db, ctx.tenant.id, ctx.branchId, date, addDays(date, 6)),
+          prev: addDays(date, -1), next: addDays(date, 1),
+        }),
+      };
+    },
+  },
+  {
+    method: 'POST', path: '/reservations', perm: 'tables.manage',
+    handler: (ctx) => {
+      const date = ctx.body.date || localDate(new Date().toISOString(), ctx.tenant.timezone);
+      try {
+        reservations.create(ctx.db, {
+          tenant: ctx.tenant, branchId: ctx.branchId, name: ctx.body.name, phone: ctx.body.phone || '',
+          partySize: ctx.body.party_size, date, time: ctx.body.time,
+          tableId: ctx.body.table_id || null, note: ctx.body.note || '', userId: ctx.user.id,
+        });
+        return { redirect: `/reservations?date=${date}`, msg: 'الحجز اتسجل' };
+      } catch (e) {
+        return { redirect: `/reservations?date=${date}&type=err`, msg: e.message };
+      }
+    },
+  },
+  {
+    method: 'POST', path: '/reservations/:id/status', perm: 'tables.manage',
+    handler: (ctx) => {
+      const row = reservations.setStatus(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id), status: ctx.body.status, userId: ctx.user.id });
+      return { redirect: `/reservations?date=${row.date}`, msg: 'اتحدّث' };
+    },
+  },
+  {
+    method: 'POST', path: '/reservations/:id/table', perm: 'tables.manage',
+    handler: (ctx) => {
+      const row = reservations.assignTable(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id), tableId: ctx.body.table_id, userId: ctx.user.id });
+      const rec = ctx.db.get('SELECT date FROM reservations WHERE id = ?', Number(ctx.params.id));
+      return { redirect: `/reservations?date=${rec.date}`, msg: `الطاولة ${row.code}` };
+    },
+  },
+  {
+    method: 'POST', path: '/waitlist', perm: 'tables.manage',
+    handler: (ctx) => {
+      try {
+        reservations.addToWaitlist(ctx.db, {
+          tenant: ctx.tenant, branchId: ctx.branchId, name: ctx.body.name, phone: ctx.body.phone || '',
+          partySize: ctx.body.party_size, quotedMinutes: ctx.body.quoted_minutes, userId: ctx.user.id,
+        });
+        return { redirect: '/reservations', msg: 'اتضاف لقائمة الانتظار' };
+      } catch (e) {
+        return { redirect: '/reservations?type=err', msg: e.message };
+      }
+    },
+  },
+  {
+    method: 'POST', path: '/waitlist/:id/status', perm: 'tables.manage',
+    handler: (ctx) => {
+      reservations.waitlistStatus(ctx.db, { tenant: ctx.tenant, id: Number(ctx.params.id), status: ctx.body.status, userId: ctx.user.id });
+      return { redirect: '/reservations', msg: 'اتحدّث' };
     },
   },
 

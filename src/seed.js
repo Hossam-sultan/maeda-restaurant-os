@@ -9,6 +9,7 @@ import { createExpense } from './services/expenses.js';
 import { makeVariants } from './services/catalog.js';
 import { issueCard } from './services/giftcards.js';
 import { addEntry as addRota, weekStart, weekDays } from './services/rota.js';
+import * as resv from './services/reservations.js';
 
 function rnd(seed) {
   let s = seed;
@@ -287,6 +288,41 @@ export function seed(db, { force = false } = {}) {
       db.run('INSERT INTO staff_clock (tenant_id, branch_id, user_id, clock_in, clock_out, work_date, note) VALUES (?,?,?,?,?,?,?)',
         tenantId, branchId, uid, `${day}T${from}:00`, `${day}T${to}:00`, day, '');
     }
+  }
+
+  // bookings for today and tomorrow, and a door queue
+  {
+    const tables = db.all('SELECT id, code, seats FROM tables_ WHERE tenant_id = ? ORDER BY code', tenantId);
+    const used = new Set();
+    const pick = (n) => {
+      const fits = tables.filter((t) => t.seats >= n);
+      const free = fits.find((t) => !used.has(t.id)) || fits[0];
+      if (free) used.add(free.id);
+      return free;
+    };
+    const day = rotaToday;
+    const bookings = [
+      { name: 'عائلة عبد الرحمن', phone: '01001234567', partySize: 4, time: '14:00', note: 'عيد ميلاد — كيكة' },
+      { name: 'م. سارة فهمي', phone: '01112345678', partySize: 2, time: '15:30', note: '' },
+      { name: 'شركة النور', phone: '0223456789', partySize: 4, time: '20:00', note: 'فاتورة باسم الشركة' },
+    ];
+    for (const b of bookings) {
+      try {
+        resv.create(db, { tenant, branchId, ...b, date: day, tableId: pick(b.partySize).id, userId: users.manager });
+      } catch { /* a clash in the demo data is fine */ }
+    }
+    const tomorrow = addDays(day, 1);
+    try {
+      resv.create(db, { tenant, branchId, name: 'أستاذ كريم', phone: '01276543210', partySize: 3, time: '21:00', date: tomorrow, userId: users.manager });
+    } catch { /* ignore */ }
+    const w1 = resv.addToWaitlist(db, { tenant, branchId, name: 'محمود ومراته', phone: '01099887766', partySize: 2, quotedMinutes: 15, userId: users.manager });
+    resv.addToWaitlist(db, { tenant, branchId, name: 'شلة ٥ أفراد', phone: '', partySize: 5, quotedMinutes: 30, userId: users.manager });
+    // one party already seated, so the average wait has a real number
+    const seated = resv.addToWaitlist(db, { tenant, branchId, name: 'أم أحمد', partySize: 4, quotedMinutes: 20, userId: users.manager });
+    db.run("UPDATE waitlist SET created_at = ?, seated_at = ? WHERE id = ?",
+      new Date(Date.now() - 42 * 60000).toISOString(), new Date(Date.now() - 8 * 60000).toISOString(), seated);
+    db.run("UPDATE waitlist SET status = 'seated' WHERE id = ?", seated);
+    void w1;
   }
 
   return {

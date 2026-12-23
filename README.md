@@ -1,234 +1,235 @@
-# مائدة — نظام إدارة المطاعم
+# Maeda — Restaurant OS
 
-**Maeda Restaurant OS** — نظام كامل لإدارة المطعم، عربي وإنجليزي، بيشتغل على جهاز واحد داخل المطعم من غير إنترنت، والكود ملك صاحبه.
+A complete restaurant management system. Arabic and English, runs on one machine inside the restaurant with no internet, and the code belongs to whoever buys it.
+
+Node 22.13+, zero runtime dependencies, SQLite file for data, no paid service anywhere.
 
 ---
 
-## التشغيل في دقيقة
+## Run it in a minute
 
 ```bash
 cd restaurant-os
-node src/seed.js      # بيانات تجريبية: مطعم زيتون (منيو، مخزون، موردين، ٣٧ فاتورة)
+node src/seed.js      # demo data: Zeitoun restaurant (menu, stock, suppliers, 37 bills)
 npm start             # http://localhost:3000
 ```
 
-المتطلبات: Node.js 22.5 أو أحدث فقط. مفيش أي مكتبات خارجية وقت التشغيل (`npm install` مش محتاجة)، ومفيش أي خدمة مدفوعة.
+Nothing to install at runtime: `npm install` is not needed to run the app, and there is no build step in production. Tailwind CSS is compiled and committed as `public/tailwind.css`. If you change the CSS classes: `npm install` once (dev only), then `npm run build:css`.
 
-**الواجهة بـ Tailwind CSS**: الملف `public/tailwind.css` مبني ومرفوع مع الكود، فالتشغيل和生产 مالوش أي build step. لو عدّلت الكلاسات: `npm install` مرة واحدة (dev only) ثم `npm run build:css`.
+### Demo logins
 
-### حسابات الدخول التجريبية
-
-| الدور | الإيميل | الباسورد |
+| Role | Email | Password |
 | --- | --- | --- |
-| صاحب المطعم | owner@zeitoun.local | owner1234 |
-| مدير | manager@zeitoun.local | manager1234 |
-| كاشير | cashier@zeitoun.local | cashier1234 |
-| ويتر | waiter@zeitoun.local | waiter1234 |
-| شيف (شاشة المطبخ) | kitchen@zeitoun.local | kitchen1234 |
-| أمين مخزن | store@zeitoun.local | store1234 |
-| عميل (بوابة العملاء) | customer@zeitoun.local | customer1234 |
+| Owner | owner@zeitoun.local | owner1234 |
+| Manager | manager@zeitoun.local | manager1234 |
+| Cashier | cashier@zeitoun.local | cashier1234 |
+| Waiter | waiter@zeitoun.local | waiter1234 |
+| Kitchen (KDS) | kitchen@zeitoun.local | kitchen1234 |
+| Storekeeper | store@zeitoun.local | store1234 |
+| Customer (portal) | customer@zeitoun.local | customer1234 |
 
-غيّر كل الباسوردات دي قبل أي تشغيل حقيقي (الإعدادات ← المستخدمين، أو من صفحة المستخدمين).
-
----
-
-## اللي النظام بيعمله
-
-**الكاشير والطلبات**
-- طلبات صالة / تيك أواي / دليفري / QR، وطاولات بحالة (فاضية، مشغولة) وفتح طاولة بضغطة.
-- خصم على الفاتورة أو على صنف بعينه، بخشيش، عدد ضيوف، خدمة %، ضريبة %، دفع بأكتر من طريقة (كاش + فيزا مثلًا)، والباقي بيتحسب.
-- بيع آجل على حساب عميل بحد ائتمان، ورفض تلقائي لو تجاوز الحد.
-- إلغاء طلب غير مدفوع، ومرتجع لطلب مدفوع (بيرجع للمخزن أو لأ، وبيرجع الفلوس أو يخصم من حساب العميل).
-- فاتورة طباعة 80مم، وZ-report للوردية.
-
-**المطبخ**
-- شاشة مطبخ (KDS): جديد ← بيتحضر ← جاهز ← اتقدم، لكل صنف على حدة، مع الطاولة والوقت.
-
-**تقسيم الفاتورة**
-- علّم الأصناف اللي هتتحاسب لوحدها، والنظام بيعمل فاتورة جديدة بيها من غير ما يضيع أو يزوّد جنيه.
-
-**كروت الهدايا**
-- إصدار كارت بقيمة، ويتدفع بيه كليًا أو جزئيًا (مع كاش أو فيزا)، والرصيد بيتخصم ويتسجل.
-
-**توقع المبيعات**
-- توقع ٧ أيام جاية من متوسط آخر ٤ أسابيع لنفس اليوم، مع شكل الساعات — للتخطيط مش كوعد.
-
-**الاختيارات والإضافات**
-- مجموعات اختيارات لكل صنف (الحجم، السواء، الإضافات): إجبارية أو اختيارية، أقل/أقصى عدد، وسعر إضافي لكل اختيار.
-- تحويل أي مجموعة أحجام لأصناف مستقلة (Variant items) ليها سعرها ووصفتها ومخزونها، والكاشير يختار الحجم قبل الإضافة.
-- الاختيار بيظهر في الفاتورة وفي شاشة المطبخ، وبينقص من المخزون لو مربوط بصنف.
-
-**الولاء**
-- نقاط لكل عميل: نقطة لكل ١٠ ج.م، والعميل يستبدلها وقت الدفع (١ نقطة = ١ ج.م)، والرصيد ظاهر على صفحته وفي بوابة العميل.
-
-**الحضور والانصراف**
-- تسجيل حضور/انصراف لكل موظف، وساعات العمل في آخر ١٤ يوم، ومين شغال دلوقتي.
-
-**المنيو والوصفات**
-- تصنيفات وأصناف، محطات (شوي/قلي/بارد/بار)، إضافات (Extras).
-- **وصفة لكل طبق**: كل مكون بكميته، فتكلفة الطبق وهامشه بيتحسبوا من أسعار المخزون الحالية، والمخزون بينقص تلقائي مع كل بيعة.
-
-**المخزون**
-- مخازن متعددة لكل فرع (رئيسي/مطبخ/بار) وفرع مركزي.
-- كل صنف بوحدته (كجم/لتر/قطعة/علبة)، رصيد لكل مخزن، حد إعادة طلب.
-- حركة مخزون كاملة: شراء، بيع، مرتجع، هالك، تحويل بين المخازن، جرد.
-- تحويل بين المخازن بيتخصم من المصدر فورًا وبيتضاف عند الاستلام.
-- جرد بيعدّل الفروق تلقائي، وهالك بيتسجل بتكلفته.
-- تقييم المخزون، أصناف تحت الحد، وأصناف بائرة (مفيش حركة ٣٠ يوم).
-
-**الموردين والمشتريات**
-- موردين بأرصدة افتتاحية، أوامر شراء، استلام بيرفع المخزون وبيحدّث متوسط التكلفة.
-- **فلوس علينا للتجار**: رصيد كل مورد + أعمار الدين (0-30، 31-60، 61-90، 90+) + سداد.
-- الأمر بيبقى مستحق بعد الاستلام بس، وده اللي بيمنع تضخيم الديون.
-
-**العملاء والآجل**
-- عملاء بحد ائتمان، كشف حساب، تحصيل، وأعمار ديون (0-30 … 90+).
-- بوابة عميل: بيدخل بإيميله ويشوف طلباته ورصيده وكشف حسابه، ومش قادر يدخل أي صفحة تانية.
-
-**الوردية والخزنة**
-- فتح وردية بعهدة، إيداع/سحب، مصروفات كاش، ودفعات الموردين.
-- المتوقع في الدرج بيتحسب من الحركة الفعلية، والعدّ الفعلي بيدي الفرق (عجز/زيادة) وبيتسجل باسم اللي قفل.
-
-**المصروفات والحسابات**
-- مصروفات بأنواع (إيجار، مرتبات، كهربا، غاز، صيانة، مستلزمات، تسويق، توصيل، أخرى).
-- قائمة دخل مبسطة: إيراد بدون ضريبة − تكلفة مكونات − مصروفات = صافي ربح، ونسبة تكلفة الطعام.
-- ملخص ضريبة (مبيعات − مرتجعات) جاهز للمحاسب.
-
-**التقارير**
-١٤ تقرير: مبيعات يومية، أصناف وهامش، تصنيفات، قنوات، طرق دفع، ساعات الذروة، أداء الموظفين، مخزون وتقييم، هالك، مستحق موردين، مستحق عملاء، مصروفات، ضريبة، أرباح وخسائر. كل تقرير ليه CSV.
-
-**مكتبة البيانات للشغالين** (`/library`)
-١٩ تقرير مكتوب بالعربي والإنجليزي بلغة بسيطة، ومعاه الـ SQL اللي بيشتغل فعلًا على قاعدة البيانات، ونسخة **T-SQL** لمحاسب شغال على SQL Server، وشرح "بيجاوب على إيه" و"مين مسموح له يشغّله". التشغيل مقصور على استعلام قراءة واحد على الاستعلامات المكتوبة في المكتبة.
-
-**خريطة النظام** (`/diagram`)
-صفحة فيها رسم لكل الأجزاء وإزاي مربوطة ببعض (عميل ← طلب ← مطبخ ← دفع ← خزنة ← مخزون ← مشتريات ← موردين ← مصروفات ← تقارير)، عربي وإنجليزي، قابلة للطباعة، ومصدرها في الكود (`src/diagram.js`) عشان تتعدّل.
-
-**الإيصال الإلكتروني (مصر)**
-- ملف تصدير لكل فاتورة في الفترة بأسماء حقول منظومة مصلحة الضرائب (البائع، المشتري، الرقم الضريبي، سطور الأصناف، الضريبة، الإجمالي)، JSON أو CSV، من صفحة `/einvoice`.
-- الصفحة بتعرض أربعة أعمدة بتجمع على بعضها: الصافي + الخدمة + الضريبة = الإجمالي. الخدمة على الصافي، والضريبة على (الصافي + الخدمة). كل فاتورة عليها علامة «مظبوط» لما سطورها تجمع على نفس الأرقام.
-- الملف نفسه معلّم إنه تصدير تجريبي ببيانات وهمية، مش موقّع ومش مقدّم للمنظومة. التوقيع والتقديم الفعلي محتاجين شهادة العميل على الإيصال الإلكتروني.
-
-**جدول الورديات (Rota)**
-- شبكة أسبوع كامل (السبت أول الأسبوع) لكل الموظفين، إضافة وردية بضغطة، والنظام بيرفض أي وردية متداخلة لنفس الموظف.
-- تنبيه تغطية لكل يوم: مفيش كاشير / مفيش مدير / مفيش مطبخ.
-- زرار "انسخ الأسبوع اللي فات" بينقل كل الورديات على نفس أيام الأسبوع الجديد، وأي تعارض بيظهر برسالته.
-- مقارنة الساعات المجدولة بالساعات الفعلية من البصمة لكل موظف، بالفرق بالسالب والموجب.
-
-**الاختيارات المتداخلة**
-- مجموعة اختيارات تقدر تتعلّق باختيار جوه مجموعة تانية: مثلاً «إضافة جبنة» ← «نوع الجبنة» (شيدر / رومي +٥ / موزاريلا +٥).
-- السيرفر بيرفض تختار الأب من غير ما تجاوب الابن المطلوب، وبيرفض كمان تجاوب الابن والأب مش مختار.
-- أسعار الأب والابن بتتجمع على السطر، وبتتطبع في الفاتورة ومعاها في الإيصال الإلكتروني.
-
-**طباعة المقعد**
-- كل صنف في الطلب عليه رقم مقعد، وزرار «طباعة مقعد» بيطبع نصيب المقعد لوحده: أصنافه وصافي وخدمة وضريبة وإجمالي نصيبه، وإجمالي الفاتورة تحته.
-- الخدمة والضريبة بيتوزعوا على الأصناف بالنسبة، وباقي التقريب على آخر سطر، فمجموع المقاعد بيساوي الفاتورة بالظبط.
-- ده غير «قسّم على المقاعد» اللي بيعمل فاتورة مستقلة لكل مقعد.
-
-**قفل الشاشة**
-- لو الشاشة اتسابت من غير حركة لمدة محددة (١٥ دقيقة افتراضيًا، وبتتظبط من الإعدادات، و٠ بيقفله) الجلسة بتتقفل.
-- القفل من السيرفر مش من المتصفح: أي طلب بعد المدة بيروح لصفحة قفل بتطلب باسورد صاحب الجلسة نفسه، وبعدها بيرجع لنفس الصفحة اللي كان رايحها.
-- ده اللي بيمنع إن حد تاني يستخدم الكاشير المسيب مفتوح.
-
-**الإدارة**
-- ٨ أدوار بصلاحيات مفروضة على السيرفر (مش مخفية في الواجهة): صاحب، مدير، كاشير، ويتر، مطبخ، أمين مخزن، محاسب، عميل.
-- فروع متعددة، كل فرع بمخازنه وطاولاته ووردياته.
-- سجل نشاط (audit) لكل عملية حساسة.
-- نسخة احتياطية بضغطة (ملف قاعدة بيانات كامل وسليم).
+Change every one of these before any real use (Users page, or Settings).
 
 ---
 
-## الصلاحيات
+## What it does
 
-| الصلاحية | صاحب | مدير | كاشير | ويتر | مطبخ | مخزن | محاسب | عميل |
+**POS and orders**
+- Dine-in, takeaway, delivery and QR orders; tables with live status and one-click open.
+- Discount on the bill or on a single line, cash rounding, guest count, service %, VAT %, split payment (cash + card, for example) with change calculated.
+- Credit sale against a customer account with a credit limit, refused automatically when the limit is passed.
+- Void an unpaid order; return on a paid one (restock or not, refund or credit the customer account).
+- 80mm receipt printing and an end-of-shift Z report.
+
+**Kitchen**
+- Kitchen display: new → preparing → ready → served, per line, with table and timing.
+
+**Splitting the bill**
+- Tick the lines that pay separately and the system opens a new bill with them, losing and creating nothing.
+
+**Gift cards**
+- Issue a card for an amount; pay with it in full or part (alongside cash or card); the balance is deducted and recorded.
+
+**Sales forecast**
+- A seven-day forecast from the last four weeks of the same weekday, with an hourly shape. For planning, not a promise.
+
+**Options and extras**
+- Option groups per item (size, doneness, extras): required or optional, min/max selections, price delta per choice.
+- Turn any size group into real variant items with their own price, recipe and stock; the cashier picks the size before adding.
+- The choice shows on the bill and the kitchen screen, and consumes stock when it is linked to a stock item.
+
+**Nested modifiers**
+- A group can hang off an option item: pick "add cheese" and the "which cheese" group appears (cheddar, roumi +5, mozzarella +5).
+- The server refuses a parent without its required child, and refuses a child answered while its parent is not chosen.
+- Parent and child prices both land on the line, the printed receipt and the e-invoice line.
+
+**Seat printing**
+- Every line carries a seat number; "print seat" prints that guest's share: their items, then net, service, VAT and their share, with the bill total underneath.
+- Service and VAT are allocated by value with the rounding remainder on the last line, so the seats add up to the bill exactly. Separate from "split by seat", which makes a real bill per seat.
+
+**Bookings and the door queue**
+- A day book per branch: name, phone, party size and time; the system picks the smallest free table that fits.
+- A booking holds its table for 90 minutes; another booking on the same table inside that window is refused, naming the clash and its time.
+- Statuses: seated, no-show, cancelled, with a seated booking protected from cancellation (it is closed from the bill).
+- A walk-in queue: position, how long they have actually waited, what they were quoted, an "over" flag past the quote, and the real average wait for the day.
+
+**Loyalty**
+- Points per customer: one point per 10 EGP, redeemable at checkout (1 point = 1 EGP), with the balance on the customer page and in the portal.
+
+**Staff rota**
+- A full week grid (Saturday first) for everyone, one-click add, and the server refuses overlapping shifts for the same person.
+- Per-day coverage warnings: no cashier, no manager, no kitchen.
+- "Copy last week" moves every shift onto the same weekday, naming anything it had to skip.
+- Planned hours against clocked hours per employee, with the difference.
+
+**Time clock**
+- Clock in and out per employee, hours over the last 14 days, and who is on right now.
+
+**Menu and recipes**
+- Categories and items, stations (grill/fry/cold/bar), extras.
+- A recipe per dish: every ingredient with its quantity, so food cost and margin come from current stock prices, and stock is consumed on every sale.
+
+**Stock**
+- Multiple warehouses per branch (main, kitchen, bar) plus a central branch.
+- Every item in its own unit (kg/litre/piece/box), a balance per warehouse, and a reorder level.
+- Full movement history: purchase, sale, return, waste, transfer, count.
+- Transfers leave the source immediately and arrive on receipt.
+- Counts adjust the differences automatically; waste is recorded at cost.
+- Stock valuation, items below the reorder level, and idle stock (no movement in 30 days).
+
+**Suppliers and purchasing**
+- Suppliers with opening balances, purchase orders, and receipts that raise stock and update average cost.
+- Money owed to each supplier with ageing (0-30, 31-60, 61-90, 90+) and payments.
+- A purchase becomes payable only when it is received, which is what stops the debt figure inflating.
+
+**Customers and credit**
+- Customers with a credit limit, statement, collection, and ageing (0-30 … 90+).
+- Customer portal: they sign in with their email and see their own orders, balance and statement, and nothing else.
+
+**Shifts and the drawer**
+- Open a shift with a float, pay in/out, cash expenses, supplier payments.
+- Expected cash is computed from actual movement; the physical count gives the variance (short/over), recorded against whoever closed.
+
+**Expenses and accounts**
+- Expenses by category (rent, wages, electricity, gas, maintenance, supplies, marketing, delivery, other).
+- A simple income statement: revenue excluding VAT − ingredient cost − expenses = net profit, plus the food cost percentage.
+- A VAT summary (sales − returns) ready for the accountant.
+
+**Reports**
+Fourteen reports: daily sales, items and margin, categories, channels, payment methods, peak hours, staff performance, stock and valuation, waste, supplier payables, customer receivables, expenses, VAT, profit and loss. Every report exports CSV.
+
+**Data library** (`/library`)
+Nineteen reports written in plain Arabic and English, each with the SQL that actually runs on the database, a T-SQL twin for an accountant on SQL Server, what question it answers, and who may run it. Execution is limited to a single read-only statement over the stored queries.
+
+**System map** (`/diagram`)
+A page drawing every part and how they connect (customer → order → kitchen → payment → drawer → stock → purchasing → suppliers → expenses → reports), Arabic and English, printable, generated from `src/diagram.js` so it can be edited.
+
+**Egyptian e-invoice**
+- An export per invoice for any date range using the Egyptian Tax Authority's published field names (issuer, receiver, tax number, line items, VAT, total), as JSON or CSV, from `/einvoice`.
+- The page shows four columns that add up on their face: net + service + VAT = total. Service is charged on the net and VAT on net + service, which is why net + VAT alone does not reach the total. Each invoice is marked as balancing when its lines reconcile.
+- The file is labelled a demo export with synthetic data: not signed, not submitted. Signing and submission need the client's own ETA certificate.
+
+**Screen lock**
+- A session idle past the limit (15 minutes by default, set in Settings, 0 turns it off) is locked.
+- The lock is enforced on the server: the next request goes to a lock page asking for that user's own password, then returns them to the page they wanted.
+- This is what stops someone else using an unattended till.
+
+**Administration**
+- Eight roles with permissions enforced on the server, not hidden in the interface: owner, manager, cashier, waiter, kitchen, storekeeper, accountant, customer.
+- Multiple branches, each with its own warehouses, tables and shifts.
+- An audit log for every sensitive action.
+- One-click backup (a complete, consistent database file).
+
+---
+
+## Permissions
+
+| Permission | Owner | Manager | Cashier | Waiter | Kitchen | Store | Accountant | Customer |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| كاشير وطلبات | ✓ | ✓ | ✓ | ✓ | | | | |
-| إلغاء/مرتجع | ✓ | ✓ | | | | | | |
-| المنيو والوصفات | ✓ | ✓ | ✓ | ✓ | | | | |
-| شاشة المطبخ | ✓ | ✓ | | | ✓ | | | |
-| المخزون والتحويلات والجرد | ✓ | ✓ | | | | ✓ | قراءة | |
-| المشتريات والموردين | ✓ | ✓ | | | | ✓ | قراءة/سداد | |
-| العملاء والتحصيل | ✓ | ✓ | ✓ | | | | ✓ | |
-| الورديات | ✓ | ✓ | ✓ | | | | قراءة | |
-| التقارير المالية | ✓ | ✓ | يومية | | | | ✓ | |
-| المستخدمين والإعدادات | ✓ | ✓ | | | | | | |
-| بوابته الشخصية | | | | | | | | ✓ |
+| POS and orders | ✓ | ✓ | ✓ | ✓ | | | | |
+| Void / refund | ✓ | ✓ | | | | | | |
+| Menu and recipes | ✓ | ✓ | ✓ | ✓ | | | | |
+| Kitchen display | ✓ | ✓ | | | ✓ | | | |
+| Stock, transfers, counts | ✓ | ✓ | | | | ✓ | read | |
+| Purchasing and suppliers | ✓ | ✓ | | | | ✓ | read/pay | |
+| Customers and collection | ✓ | ✓ | ✓ | | | | ✓ | |
+| Shifts | ✓ | ✓ | ✓ | | | | read | |
+| Financial reports | ✓ | ✓ | daily | | | | ✓ | |
+| Users and settings | ✓ | ✓ | | | | | | |
+| Own portal | | | | | | | | ✓ |
 
 ---
 
-## الأمان
+## Security
 
-- باسوردات scrypt بملح لكل مستخدم، وجلسات في قاعدة البيانات (مش كوكيز موقّعة بس).
-- قفل الحساب ١٥ دقيقة بعد ٨ محاولات دخول غلط.
-- CSRF على كل POST، وsecurity headers + CSP.
-- كل استعلام مربوط بالمطعم (tenant) والفرع، والعميل بيشوف بياناته بس.
-- كل عملية مالية أو مخزنية بتتسجل في audit_log باسم المستخدم.
+- scrypt password hashing with a per-user salt; sessions stored in the database, not just signed cookies.
+- Account locked for 15 minutes after 8 failed sign-ins.
+- CSRF on every POST, security headers and a content security policy.
+- Every query is scoped to the tenant and branch; a customer sees only their own data.
+- Every money or stock operation is written to `audit_log` with the user who did it.
 
-## نسخة العرض (demo)
+## Demo build
 
-النسخة اللي هتتعرض للناس بتشتغل للقراءة فقط:
+The public demo runs read-only:
 
-```
+```bash
 MAEDA_DEMO=1 MAEDA_DB=data/demo.db node src/server.js
 ```
 
-في الوضع ده الدخول وكل الصفحات شغالة، لكن أي حفظ أو تعديل أو تنزيل للنسخة الاحتياطية بيترفض برسالة واضحة، عشان أي زائر ما يقدرش يغيّر بيانات العرض المشتركة.
+Sign-in and every page work, but any save, edit or backup download is refused with a clear message, so a visitor cannot change the shared demo data. The login page also shows three one-click buttons (owner, cashier, customer); the documented logins above still work.
 
-صفحة الدخول في نسخة العرض فيها تلات أزرار دخول بضغطة: صاحب المطعم، كاشير، عميل. وحسابات الدخول المكتوبة تحت (owner@zeitoun.local / owner1234 …) شغالة زي ما هي.
+## Hosting the demo (free tier)
 
-## التشغيل على استضافة مجانية (نسخة العرض)
+The app needs Node 22.13 or newer (`node:sqlite` stopped needing a flag at 22.13), one writable SQLite file, and three environment variables: `PORT`, `MAEDA_DB`, `MAEDA_DEMO`. No external service, no API key.
 
-النظام محتاج Node ‏22.13 أو أحدث (وحدة `node:sqlite` بقت من غير فلاج من 22.13)، وملف قاعدة بيانات على قرص قابل للكتابة، وتلات متغيرات بيئة بس: `PORT`، `MAEDA_DB`، `MAEDA_DEMO`. مفيش أي اعتماد على خدمة خارجية ولا مفتاح API.
+- `scripts/start.js` creates the data directory, seeds the demo data when the database file is missing, then starts the server. That is what makes an ephemeral host workable.
+- `render.yaml` is a Render blueprint: one free web service, `MAEDA_DEMO=1`, health check on `/login`.
+- `.node-version` pins Node 24.24.0 so the runtime does not drift.
 
-الملفات الجاهزة:
-- `scripts/start.js` — بينشئ مجلد البيانات، ولو مفيش قاعدة بيانات بيعمل seed للبيانات التجريبية، وبعدها بيشغّل السيرفر. ده اللي بيخلي النسخة تشتغل على استضافة الملفات فيها مؤقتة.
-- `render.yaml` — بلوبرنت لـ Render: خدمة ويب واحدة على الخطة المجانية، `MAEDA_DEMO=1`، وفحص صحة على `/login`.
-- `.node-version` — مثبّت على 24.24.0 عشان الإصدار ما يتغيّرش تحتينا.
+Render free, step by step (no card):
+1. Create a Render account and connect GitHub.
+2. New → Blueprint, pick this repository; Render reads `render.yaml`.
+3. Wait for the first build; the URL is `https://<service-name>.onrender.com`.
 
-خطوات النشر على Render (من غير كارت):
-1. اعمل حساب على render.com واربط GitHub.
-2. New ← Blueprint، واختار الريبو؛ Render هيقرا `render.yaml`.
-3. استنى البيلد الأول، وبعدها الرابط بيبقى `https://<name>.onrender.com`.
+Free-tier limits worth knowing: the service sleeps after 15 minutes without traffic and the first visit afterwards takes about a minute; the filesystem is ephemeral, so local data is lost on redeploy, restart or sleep. For this demo that is fine: it is read-only and reseeds itself.
 
-الحدود اللي لازم تتعرف: الخدمة المجانية بتنام بعد ١٥ دقيقة من غير زيارات، وأول زيارة بعد النوم بتاخد حوالي دقيقة. الملفات المحلية بتضيع مع كل إعادة نشر أو restart أو نوم، فالبيانات التجريبية بتترجع من الأول — وده مقبول في نسخة عرض للقراءة فقط.
-
-## النسخ الاحتياطي والاستعادة
+## Backup and restore
 
 ```bash
-npm run backup                       # بينزل نسخة VACUUM INTO سليمة
+npm run backup                       # writes a consistent VACUUM INTO copy
 node scripts/backup.js --out /path/maeda.db
 node scripts/restore.js /path/maeda.db --yes
 ```
 
-## النشر
+## Deployment
 
 ```bash
 PORT=8080 MAEDA_DB=/var/maeda/maeda.db node src/server.js
 ```
 
-أو بـ Docker:
+Or with Docker:
 
 ```bash
 docker build -t maeda .
 docker run -p 3000:3000 -v maeda-data:/data -e MAEDA_DB=/data/maeda.db maeda
 ```
 
-النظام بيشتغل على شبكة المطعم الداخلية (لابتوب/ميني-بي سي) — الكاشير والطاولات والمطبخ بيفتحوا عليه من المتصفح، ومحتاج إنترنت بس لو عايز توصله من برة.
+The app runs on the restaurant's own network (a laptop or mini PC): cashier, tables and kitchen open it in a browser. Internet is only needed to reach it from outside.
 
-## الاختبارات
+## Tests
 
 ```bash
-npm install          # مرة واحدة للتطوير فقط (Tailwind CLI)
-npm run build:css    # يعيد بناء public/tailwind.css
-npm test             # ٧٦ اختبار: محاسبة الطلبات، المخزون، المشتريات، الخزنة، الصلاحيات، CSRF، QR
+npm install          # once, development only (Tailwind CLI)
+npm run build:css    # rebuilds public/tailwind.css
+npm test             # 81 tests: order accounting, stock, purchasing, drawer, permissions, CSRF, QR, rota, bookings, e-invoice, demo mode
 ```
 
-## اللي لسه محتاج شغل قبل البيع لعملاء (بصراحة)
+## What still needs work before selling to customers, honestly
 
-1. **الإيصال الإلكتروني لمصلحة الضرائب**: الفاتورة فيها الرقم الضريبي وكل البيانات، لكن الربط المباشر بمنظومة الإيصال الإلكتروني محتاج شهادة ورقم تسجيل من العميل — مش متعمل.
-2. **تطبيقات الدليفري (طلبات/إلفوود/أوبر إيتس)**: الطلبات بتتسجل يدوي أو QR؛ مفيش API مع التطبيقات.
-3. **الطباعة الحرارية المباشرة**: الفاتورة متظبطة 80مم للطباعة من المتصفح، مش ESC/POS مباشر.
-4. **تعدد الفروع الحقيقي**: الفروع موجودة والبيانات متفرقة عليها، لكن مفيش مطبخ مركزي ولا تحويل تلقائي بين الفروع.
-5. **قفل الشاشة للكاشير بعد فترة خمول** مش متعمل.
-6. **الإيصال الإلكتروني**: الملف بيتصدّر ببيانات المنظومة، لكن التوقيع والتقديم الرسمي محتاجين شهادة العميل.
+1. **ETA e-invoice submission**: the invoice carries the tax number and every figure, and the export matches the authority's field names, but signing and submitting need the client's own ETA certificate and registration.
+2. **Delivery apps (Talabat, Elmenus, Uber Eats)**: orders are entered by hand or by QR; there is no API integration with the aggregators.
+3. **Direct thermal printing**: the receipt is laid out for 80mm browser printing, not ESC/POS.
+4. **True multi-branch**: branches exist and data is separated by branch, but there is no central kitchen or automatic inter-branch transfer.
+5. **Card terminal**: no integration with Geidea or Network International; card payments are recorded, not processed.
 
-دي كلها إضافات ممكن تتعمل على نفس الأساس.
+All of these are additions on the same foundation.

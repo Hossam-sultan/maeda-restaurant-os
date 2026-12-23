@@ -1,4 +1,4 @@
-# Competitive matrix — مائدة / Maeda Restaurant OS
+# Competitive matrix — Maeda Restaurant OS
 
 One document, feature by feature, against the best restaurant systems in the world and in Egypt.
 Legend: ✓ has it · ~ partial / add-on / higher tier · ✗ not offered · ? not verified in this pass (the vendor's public page did not state it).
@@ -10,6 +10,7 @@ Sources (read 23 Dec 2026): Toast <https://pos.toasttab.com/> and <https://pos.t
 | **Order taking** | | | | | | | | |
 | Dine-in / takeaway / delivery channels | ? | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Table & floor plan | ? | ✓ | ✓ | ✓ | ~ | ? | ~ | ~ (table list, no drag-drop floor plan) |
+| Reservations & waitlist | ✓ | ✓ | ✓ | ✓ | ✗ | ? | ~ | ✓ (day book, auto table assignment, 90-minute hold, door queue with real wait times) |
 | Open tickets / tabs | ? | ✓ | ✓ | ✓ | ✓ | ? | ✓ | ✓ |
 | Split bills | ? | ? | ? | ✓ | ~ | ? | ? | ✓ (by items, by seat, and per-seat printing) |
 | Tableside ordering (waiter device) | ? | ? | ? | ✓ | ~ (POS app) | ? | ? | ✓ (responsive web) |

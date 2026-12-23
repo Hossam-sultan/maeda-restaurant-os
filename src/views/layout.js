@@ -61,6 +61,7 @@ function navFor(ctx) {
     ['/library', t(lang, 'مكتبة التقارير', 'Data library'), can(user.role, 'library.view')],
     ['/einvoice', t(lang, 'الإيصال الإلكتروني', 'E-invoice'), can(user.role, 'reports.view')],
     ['/rota', t(lang, 'جدول الورديات', 'Rota'), can(user.role, 'shifts.view')],
+    ['/reservations', t(lang, 'الحجوزات', 'Bookings'), can(user.role, 'tables.manage')],
     ['/diagram', t(lang, 'خريطة النظام', 'How it works'), can(user.role, 'diagram.view')],
     ['/users', t(lang, 'المستخدمين', 'Users'), can(user.role, 'users.manage')],
     ['/settings', t(lang, 'الإعدادات', 'Settings'), can(user.role, 'settings.manage')],
