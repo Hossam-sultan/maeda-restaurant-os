@@ -1,0 +1,19 @@
+@page{size:A4;margin:12mm}
+body{background:#fff;color:#000;font-size:12px}
+.topbar,.foot,.no-print,.btn,.actions{display:none !important}
+main{max-width:none;padding:0}
+.page-title{display:none}
+.card{border:0;box-shadow:none;padding:0;margin:0 0 10px}
+.card h2{font-size:13px;border-bottom:1px solid #000;padding-bottom:3px;margin-bottom:6px}
+.print-head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:10px}
+.print-head .ph-brand{font-weight:800;font-size:15px}
+.print-head .ph-title{font-size:14px}
+.print-head .ph-sub{font-size:11px;color:#444}
+table{font-size:11px}
+th{background:#eee !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+th,td{border-bottom:1px solid #ccc;padding:3px 4px}
+.badge{border:0;padding:0;background:none !important}
+.receipt{max-width:none;font-size:12px}
+a{color:#000;text-decoration:none}
+.ticket{break-inside:avoid}
+.diagram-wrap{border:0;padding:0;overflow:visible}

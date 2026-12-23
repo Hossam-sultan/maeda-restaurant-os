@@ -1,0 +1,303 @@
+import crypto from 'node:crypto';
+import { openDb } from './db.js';
+import { createUser } from './auth.js';
+import { now, localDate, addDays } from './util.js';
+import { createOrder, addLine, checkout, setLineSeat } from './services/sales.js';
+import { openShift } from './services/shifts.js';
+import { createPurchase, receivePurchase } from './services/purchasing.js';
+import { createExpense } from './services/expenses.js';
+import { makeVariants } from './services/catalog.js';
+import { issueCard } from './services/giftcards.js';
+import { addEntry as addRota, weekStart, weekDays } from './services/rota.js';
+
+function rnd(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 1103515245 + 12345) % 2147483648;
+    return s / 2147483648;
+  };
+}
+
+export function seed(db, { force = false } = {}) {
+  const existing = db.get('SELECT id FROM tenants LIMIT 1');
+  if (existing && !force) return { skipped: true, tenantId: existing.id };
+  if (existing && force) {
+    for (const t of ['sale_line_addons', 'sale_lines', 'sale_return_lines', 'sale_returns', 'payments', 'sales', 'purchase_lines', 'purchases', 'supplier_payments', 'customer_ledger', 'stock_moves', 'stock_count_lines', 'stock_counts', 'transfer_lines', 'transfers', 'stock_levels', 'recipe_lines', 'menu_items', 'addons', 'categories', 'stock_items', 'expenses', 'cash_movements', 'shifts', 'tables_', 'warehouses', 'branches', 'customers', 'suppliers', 'audit_log', 'counters', 'sessions', 'users', 'tenants']) {
+      db.run(`DELETE FROM ${t}`);
+    }
+  }
+  const ts = now();
+  const t = db.run(
+    `INSERT INTO tenants (name, name_en, currency, timezone, tax_rate, service_rate, tax_number, receipt_footer, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    'مطعم زيتون', 'Zeitoun Restaurant', 'EGP', 'Africa/Cairo', 14, 10, '200-123-456', 'شكرًا لزيارتكم — Zeitoun', ts,
+  );
+  const tenantId = Number(t.lastInsertRowid);
+  const tenant = db.get('SELECT * FROM tenants WHERE id = ?', tenantId);
+
+  const branchId = Number(db.run(
+    'INSERT INTO branches (tenant_id, code, name, name_en, address, phone) VALUES (?,?,?,?,?,?)',
+    tenantId, 'ZTN', 'زيتون — المعادي', 'Zeitoun — Maadi', '١٢ شارع ٩، المعادي، القاهرة', '01225757233',
+  ).lastInsertRowid);
+  const mainWh = Number(db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
+    tenantId, branchId, 'ZTN-MAIN', 'المخزن الرئيسي', 'Main store', 'main').lastInsertRowid);
+  const kitchenWh = Number(db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
+    tenantId, branchId, 'ZTN-KITCHEN', 'مخزن المطبخ', 'Kitchen store', 'kitchen').lastInsertRowid);
+  const barWh = Number(db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
+    tenantId, branchId, 'ZTN-BAR', 'مخزن البار', 'Bar store', 'bar').lastInsertRowid);
+
+  // ---- staff ----
+  const users = {};
+  users.owner = createUser(db, { tenantId, branchId, name: 'حسام — صاحب المطعم', email: 'owner@zeitoun.local', password: 'owner1234', role: 'owner', phone: '01000000001' });
+  users.manager = createUser(db, { tenantId, branchId, name: 'أحمد — المدير', email: 'manager@zeitoun.local', password: 'manager1234', role: 'manager', phone: '01000000002' });
+  users.cashier = createUser(db, { tenantId, branchId, name: 'منة — كاشير', email: 'cashier@zeitoun.local', password: 'cashier1234', role: 'cashier', phone: '01000000003' });
+  users.waiter = createUser(db, { tenantId, branchId, name: 'كريم — ويتر', email: 'waiter@zeitoun.local', password: 'waiter1234', role: 'waiter', phone: '01000000004' });
+  users.kitchen = createUser(db, { tenantId, branchId, name: 'شيف محمود', email: 'kitchen@zeitoun.local', password: 'kitchen1234', role: 'kitchen', phone: '01000000005' });
+  users.store = createUser(db, { tenantId, branchId, name: 'عم صابر — المخزن', email: 'store@zeitoun.local', password: 'store1234', role: 'storekeeper', phone: '01000000006' });
+
+  // ---- stock ----
+  const stockDefs = [
+    ['لحمة مفرومة', 'Minced beef', 'kg', 32000, 15], ['فراخ صدور', 'Chicken breast', 'kg', 21000, 12],
+    ['عيش برجر', 'Burger buns', 'pc', 300, 120], ['عيش بلدي', 'Baladi bread', 'pc', 150, 200],
+    ['جبنة شيدر', 'Cheddar', 'kg', 26000, 3], ['طماطم', 'Tomatoes', 'kg', 2500, 15],
+    ['خيار', 'Cucumber', 'kg', 2000, 8], ['بطاطس', 'Potatoes', 'kg', 2400, 25],
+    ['زيت', 'Cooking oil', 'l', 7800, 20], ['أرز', 'Rice', 'kg', 3600, 20],
+    ['مكرونة', 'Pasta', 'kg', 2800, 12], ['دقيق', 'Flour', 'kg', 2200, 15],
+    ['سكر', 'Sugar', 'kg', 2800, 10], ['شاي', 'Tea', 'kg', 18000, 2],
+    ['قهوة', 'Coffee', 'kg', 45000, 2], ['لبن', 'Milk', 'l', 3400, 20],
+    ['كولا', 'Cola can', 'pc', 800, 60], ['مياه', 'Water bottle', 'pc', 400, 60],
+    ['شوكولاتة', 'Chocolate', 'kg', 42000, 2], ['بهارات', 'Spices mix', 'kg', 15000, 3],
+  ];
+  const stock = {};
+  for (const [name, en, unit, cost, reorder] of stockDefs) {
+    stock[name] = Number(db.run('INSERT INTO stock_items (tenant_id, name, name_en, unit, cost_cents, reorder_level, active, created_at) VALUES (?,?,?,?,?,?,1,?)',
+      tenantId, name, en, unit, cost, reorder, ts).lastInsertRowid);
+  }
+
+  // ---- menu ----
+  const cats = {};
+  for (const [name, en, sort] of [['مشويات', 'Grills', 1], ['ساندوتشات', 'Sandwiches', 2], ['مقبلات', 'Starters', 3], ['مشروبات', 'Drinks', 4], ['حلويات', 'Desserts', 5]]) {
+    cats[name] = Number(db.run('INSERT INTO categories (tenant_id, name, name_en, sort, active) VALUES (?,?,?,?,1)', tenantId, name, en, sort).lastInsertRowid);
+  }
+  const menuDefs = [
+    ['برجر لحمة', 'Beef burger', 'ساندوتشات', 13500, 'grill', [['لحمة مفرومة', 0.15], ['عيش برجر', 1], ['جبنة شيدر', 0.03], ['طماطم', 0.03]]],
+    ['برجر فراخ', 'Chicken burger', 'ساندوتشات', 12000, 'grill', [['فراخ صدور', 0.16], ['عيش برجر', 1], ['طماطم', 0.03]]],
+    ['كفتة مشوية', 'Grilled kofta', 'مشويات', 18000, 'grill', [['لحمة مفرومة', 0.25], ['بهارات', 0.005], ['عيش بلدي', 2]]],
+    ['فراخ مشوية', 'Grilled chicken', 'مشويات', 21000, 'grill', [['فراخ صدور', 0.3], ['بهارات', 0.008]]],
+    ['بطاطس مقلية', 'French fries', 'مقبلات', 3500, 'fry', [['بطاطس', 0.25], ['زيت', 0.05]]],
+    ['سلطة خضرا', 'Green salad', 'مقبلات', 3000, 'cold', [['خيار', 0.08], ['طماطم', 0.1]]],
+    ['مكرونة بشاميل', 'Pasta bechamel', 'مشويات', 16000, 'kitchen', [['مكرونة', 0.12], ['لحمة مفرومة', 0.1], ['لبن', 0.1], ['دقيق', 0.02]]],
+    ['أرز', 'Rice', 'مقبلات', 2500, 'kitchen', [['أرز', 0.15]]],
+    ['كولا', 'Cola', 'مشروبات', 1500, 'bar', [['كولا', 1]]],
+    ['مياه', 'Water', 'مشروبات', 700, 'bar', [['مياه', 1]]],
+    ['شاي', 'Tea', 'مشروبات', 1200, 'bar', [['شاي', 0.005], ['سكر', 0.01]]],
+    ['قهوة تركي', 'Turkish coffee', 'مشروبات', 2000, 'bar', [['قهوة', 0.008], ['سكر', 0.01]]],
+    ['كيك شوكولاتة', 'Chocolate cake', 'حلويات', 8000, 'cold', [['شوكولاتة', 0.04], ['دقيق', 0.05], ['سكر', 0.03]]],
+  ];
+  const menu = {};
+  for (const [name, en, cat, price, station, recipe] of menuDefs) {
+    const id = Number(db.run('INSERT INTO menu_items (tenant_id, category_id, name, name_en, price_cents, station, prep_minutes, active, created_at) VALUES (?,?,?,?,?,?,?,1,?)',
+      tenantId, cats[cat], name, en, price, station, station === 'bar' ? 3 : 12, ts).lastInsertRowid);
+    menu[name] = id;
+    for (const [ing, qty] of recipe) {
+      db.run('INSERT INTO recipe_lines (menu_item_id, stock_item_id, qty) VALUES (?,?,?)', id, stock[ing], qty);
+    }
+  }
+  // option groups: size on the burger, doneness on the kofta
+  const sizeGroup = Number(db.run('INSERT INTO menu_option_groups (tenant_id, menu_item_id, name, name_en, required, min_select, max_select, sort) VALUES (?,?,?,?,?,?,?,?)',
+    tenantId, menu['برجر لحمة'], 'الحجم', 'Size', 1, 1, 1, 1).lastInsertRowid);
+  db.run('INSERT INTO menu_option_items (group_id, name, name_en, price_cents, sort) VALUES (?,?,?,?,?)', sizeGroup, 'عادي', 'Regular', 0, 1);
+  db.run('INSERT INTO menu_option_items (group_id, name, name_en, price_cents, stock_item_id, qty, sort) VALUES (?,?,?,?,?,?,?)',
+    sizeGroup, 'كبير', 'Large', 2500, stock['لحمة مفرومة'], 0.05, 2);
+  const cookGroup = Number(db.run('INSERT INTO menu_option_groups (tenant_id, menu_item_id, name, name_en, required, min_select, max_select, sort) VALUES (?,?,?,?,?,?,?,?)',
+    tenantId, menu['كفتة مشوية'], 'السواء', 'Doneness', 1, 1, 1, 1).lastInsertRowid);
+  for (const [n, en] of [['وسط', 'Medium'], ['مستوي', 'Well done']]) {
+    db.run('INSERT INTO menu_option_items (group_id, name, name_en, price_cents, sort) VALUES (?,?,?,?,?)', cookGroup, n, en, 0, 1);
+  }
+  // nested modifiers: pick a cheese on the kofta, then which cheese
+  const cheeseGroup = Number(db.run('INSERT INTO menu_option_groups (tenant_id, menu_item_id, name, name_en, required, min_select, max_select, sort) VALUES (?,?,?,?,?,?,?,?)',
+    tenantId, menu['كفتة مشوية'], 'إضافة جبنة', 'Add cheese', 0, 0, 1, 2).lastInsertRowid);
+  const cheeseYes = Number(db.run('INSERT INTO menu_option_items (group_id, name, name_en, price_cents, sort) VALUES (?,?,?,?,?)',
+    cheeseGroup, 'جبنة', 'Cheese', 1000, 1).lastInsertRowid);
+  db.run('INSERT INTO menu_option_items (group_id, name, name_en, price_cents, sort) VALUES (?,?,?,?,?)', cheeseGroup, 'بدون', 'No cheese', 0, 2);
+  const cheeseKind = Number(db.run('INSERT INTO menu_option_groups (tenant_id, menu_item_id, option_item_id, name, name_en, required, min_select, max_select, sort) VALUES (?,?,?,?,?,?,?,?,?)',
+    tenantId, menu['كفتة مشوية'], cheeseYes, 'نوع الجبنة', 'Which cheese', 1, 1, 1, 1).lastInsertRowid);
+  for (const [n, en, price] of [['شيدر', 'Cheddar', 0], ['رومي', 'Roumi', 500], ['موزاريلا', 'Mozzarella', 500]]) {
+    db.run('INSERT INTO menu_option_items (group_id, name, name_en, price_cents, sort) VALUES (?,?,?,?,?)', cheeseKind, n, en, price, 1);
+  }
+
+  // turn the burger sizes into real variant items (own price, own recipe)
+  makeVariants(db, tenantId, menu['برجر لحمة'], sizeGroup);
+  db.run('INSERT INTO addons (tenant_id, name, name_en, price_cents, stock_item_id, qty, active) VALUES (?,?,?,?,?,?,1)',
+    tenantId, 'جبنة زيادة', 'Extra cheese', 1500, stock['جبنة شيدر'], 0.02);
+  db.run('INSERT INTO addons (tenant_id, name, name_en, price_cents, stock_item_id, qty, active) VALUES (?,?,?,?,?,?,1)',
+    tenantId, 'بيكون', 'Bacon', 2500, stock['لحمة مفرومة'], 0.03);
+
+  // ---- opening stock ----
+  for (const [name, itemId] of Object.entries(stock)) {
+    const qty = name === 'كولا' || name === 'مياه' ? 120 : name === 'لحمة مفرومة' || name === 'فراخ صدور' ? 25 : 40;
+    db.run('INSERT INTO stock_levels (warehouse_id, stock_item_id, qty) VALUES (?,?,?)', kitchenWh, itemId, qty);
+    db.run('INSERT INTO stock_levels (warehouse_id, stock_item_id, qty) VALUES (?,?,?)', mainWh, itemId, Math.round(qty * 1.5));
+    db.run('INSERT INTO stock_levels (warehouse_id, stock_item_id, qty) VALUES (?,?,?)', barWh, itemId, 0);
+  }
+
+  // ---- tables ----
+  for (let i = 1; i <= 10; i++) {
+    db.run('INSERT INTO tables_ (tenant_id, branch_id, code, seats, zone, status, qr_token) VALUES (?,?,?,?,?,?,?)',
+      tenantId, branchId, `T${i}`, i <= 4 ? 4 : 2, i <= 6 ? 'الصالة' : 'التراس', 'free', crypto.randomBytes(9).toString('hex'));
+  }
+
+  // ---- suppliers ----
+  const suppliers = [
+    ['مورد اللحوم — الحاج سيد', '01111111111', 0],
+    ['خضار وفاكهة — سوق العبور', '01222222222', 0],
+    ['مشروبات — شركة النيل', '01333333333', 0],
+  ].map(([name, phone, opening]) => Number(db.run('INSERT INTO suppliers (tenant_id, name, phone, opening_balance_cents, active, created_at) VALUES (?,?,?,?,1,?)',
+    tenantId, name, phone, opening, ts).lastInsertRowid));
+
+  // ---- customers ----
+  const custDefs = [['شركة النور — توصيل مكاتب', '01277777777', 300000], ['مطعم الفرع الثاني', '01288888888', 100000], ['عميل دليفري دائم — م. هشام', '01299999999', 50000]];
+  const customers = custDefs.map(([name, phone, limit]) => Number(db.run('INSERT INTO customers (tenant_id, name, phone, credit_limit_cents, active, created_at) VALUES (?,?,?,?,1,?)',
+    tenantId, name, phone, limit, ts).lastInsertRowid));
+
+  // customer portal login for the first customer
+  createUser(db, {
+    tenantId, branchId, customerId: customers[0], name: 'شركة النور', email: 'customer@zeitoun.local',
+    password: 'customer1234', role: 'customer', phone: '01277777777',
+  });
+
+  // ---- a received purchase, so payables have something real ----
+  const po = createPurchase(db, {
+    tenant: tenant, branchId, supplierId: suppliers[0], userId: users.store,
+    lines: [
+      { stockItemId: stock['لحمة مفرومة'], qty: 20, unitCostCents: 31500 },
+      { stockItemId: stock['فراخ صدور'], qty: 15, unitCostCents: 20500 },
+    ],
+    taxRate: 14, notes: 'توريد بداية الشهر',
+  });
+  receivePurchase(db, { tenant, purchaseId: po, userId: users.store });
+
+  // ---- open a shift and make some real sales over the last 3 days ----
+  const shiftId = openShift(db, { tenant, branchId, userId: users.cashier, openingFloatCents: 50000 });
+  const rand = rnd(42);
+  const optsFor = (menuItemId) => {
+    // top-level groups only; a nested group is answered when its parent is chosen
+    const groups = db.all('SELECT * FROM menu_option_groups WHERE menu_item_id = ? AND option_item_id IS NULL', menuItemId);
+    const out = [];
+    for (const g of groups) {
+      if (!g.min_select) continue;
+      const picks = db.all('SELECT id FROM menu_option_items WHERE group_id = ? ORDER BY sort, id LIMIT ?', g.id, g.min_select);
+      for (const p of picks) {
+        out.push({ optionItemId: p.id });
+        const child = db.get('SELECT * FROM menu_option_groups WHERE option_item_id = ? AND min_select > 0 ORDER BY sort, id LIMIT 1', p.id);
+        if (child) {
+          const pick = db.get('SELECT id FROM menu_option_items WHERE group_id = ? ORDER BY sort, id LIMIT 1', child.id);
+          if (pick) out.push({ optionItemId: pick.id });
+        }
+      }
+    }
+    return out;
+  };
+  const itemNames = Object.keys(menu);
+  const today = localDate(ts, tenant.timezone);
+  const days = [addDays(today, -2), addDays(today, -1), today];
+  const methods = ['cash', 'cash', 'cash', 'card', 'wallet'];
+  for (const day of days) {
+    const count = day === today ? 9 : 14;
+    for (let i = 0; i < count; i++) {
+      const channel = rand() < 0.55 ? 'dine_in' : rand() < 0.5 ? 'takeaway' : 'delivery';
+      const saleId = createOrder(db, {
+        tenant, branchId, channel, userId: rand() < 0.5 ? users.cashier : users.waiter,
+        riderName: channel === 'delivery' ? 'محمد الدليفري' : '',
+        deliveryAddress: channel === 'delivery' ? 'شارع ٩ المعادي' : '',
+      });
+      const nItems = 1 + Math.floor(rand() * 4);
+      for (let k = 0; k < nItems; k++) {
+        const name = itemNames[Math.floor(rand() * itemNames.length)];
+        addLine(db, { tenant, saleId, menuItemId: menu[name], qty: 1 + Math.floor(rand() * 2), options: optsFor(menu[name]) });
+      }
+      const total = db.get('SELECT total_cents FROM sales WHERE id = ?', saleId).total_cents;
+      const method = methods[Math.floor(rand() * methods.length)];
+      checkout(db, { tenant, saleId, payments: [{ method, amountCents: total }], userId: users.cashier });
+      // backdate the demo sale to the day it belongs to
+      const stamp = new Date(`${day}T12:00:00Z`).toISOString();
+      db.run('UPDATE sales SET business_date = ?, created_at = ?, closed_at = ?, shift_id = ? WHERE id = ?',
+        day, stamp, stamp, day === today ? shiftId : null, saleId);
+      db.run('UPDATE payments SET business_date = ?, created_at = ? WHERE sale_id = ?', day, stamp, saleId);
+      const done = new Date(new Date(stamp).getTime() + 25 * 60000).toISOString();
+      db.run("UPDATE sale_lines SET kds_status = 'served' WHERE sale_id = ?", saleId);
+      db.run('UPDATE sales SET closed_at = ? WHERE id = ?', done, saleId);
+      db.run("UPDATE stock_moves SET business_date = ?, created_at = ? WHERE ref_type = 'sale' AND ref_id = ?", day, stamp, saleId);
+    }
+  }
+  // a credit delivery order for the corporate customer
+  const creditSale = createOrder(db, { tenant, branchId, channel: 'delivery', customerId: customers[0], userId: users.cashier });
+  addLine(db, { tenant, saleId: creditSale, menuItemId: menu['برجر لحمة'], qty: 12, options: optsFor(menu['برجر لحمة']) });
+  addLine(db, { tenant, saleId: creditSale, menuItemId: menu['كولا'], qty: 12 });
+  const creditTotal = db.get('SELECT total_cents FROM sales WHERE id = ?', creditSale).total_cents;
+  checkout(db, { tenant, saleId: creditSale, payments: [{ method: 'credit', amountCents: creditTotal }], userId: users.cashier });
+
+  // an open table order waiting in the kitchen
+  const openSale = createOrder(db, { tenant, branchId, channel: 'dine_in', tableId: db.get('SELECT id FROM tables_ WHERE code = ?', 'T3').id, userId: users.waiter });
+  addLine(db, { tenant, saleId: openSale, menuItemId: menu['كفتة مشوية'], qty: 2, options: optsFor(menu['كفتة مشوية']) });
+  addLine(db, { tenant, saleId: openSale, menuItemId: menu['بطاطس مقلية'], qty: 2 });
+  addLine(db, { tenant, saleId: openSale, menuItemId: menu['مياه'], qty: 2 });
+  // two guests at the table: seat 1 has the kofte, seat 2 the fries and water,
+  // so per-seat printing has something real to print
+  {
+    const ol = db.all('SELECT id, name_snapshot FROM sale_lines WHERE sale_id = ? ORDER BY id', openSale);
+    const byName = (n) => ol.find((l) => l.name_snapshot.includes(n));
+    if (byName('كفتة')) setLineSeat(db, { saleId: openSale, lineId: byName('كفتة').id, seat: 1 });
+    for (const nm of ['بطاطس', 'مياه']) { const l = byName(nm); if (l) setLineSeat(db, { saleId: openSale, lineId: l.id, seat: 2 }); }
+  }
+
+  // gift cards
+  issueCard(db, { tenant, amountCents: 50000, userId: users.owner, note: 'كارت هدية — عميل دليفري' });
+  issueCard(db, { tenant, amountCents: 25000, userId: users.owner, note: 'كارت هدية — شركة النور' });
+
+  // expenses
+  createExpense(db, { tenant, branchId, category: 'gas', description: 'أنبوبة غاز', amountCents: 45000, method: 'cash', userId: users.manager });
+  createExpense(db, { tenant, branchId, category: 'supplies', description: 'مناديل وأكياس', amountCents: 32000, method: 'cash', userId: users.cashier });
+  createExpense(db, { tenant, branchId, category: 'maintenance', description: 'صيانة الشواية', amountCents: 150000, method: 'card', userId: users.manager });
+
+  // staff rota: this week and last week, so the page shows a real schedule
+  const rotaToday = localDate(now(), tenant.timezone);
+  for (const weekOffset of [0, -7]) {
+    const rotaDays = weekDays(weekStart(addDays(rotaToday, weekOffset)));
+    rotaDays.forEach((day, i) => {
+      const weekend = i === 6; // Friday: shorter day
+      addRota(db, { tenant, branchId, userId: users.manager, workDate: day, start: '10:00', end: weekend ? '18:00' : '20:00', note: '' });
+      addRota(db, { tenant, branchId, userId: users.cashier, workDate: day, start: '11:00', end: weekend ? '18:00' : '21:00', note: '' });
+      addRota(db, { tenant, branchId, userId: users.waiter, workDate: day, start: '12:00', end: weekend ? '18:00' : '22:00', note: '' });
+      if (i % 2 === 0) addRota(db, { tenant, branchId, userId: users.kitchen, workDate: day, start: '09:00', end: '17:00', note: 'وردية صبح' });
+      else addRota(db, { tenant, branchId, userId: users.kitchen, workDate: day, start: '15:00', end: '23:00', note: 'وردية مسا' });
+    });
+  }
+
+  // clock-ins for the last three days, so planned vs actual has real data
+  const clockPlan = [
+    [users.manager, '10:00', '20:05'],
+    [users.cashier, '11:00', '21:10'],
+    [users.waiter, '12:00', '22:05'],
+    [users.kitchen, '09:00', '17:02'],
+  ];
+  for (const back of [2, 1]) {
+    const day = addDays(rotaToday, -back);
+    for (const [uid, from, to] of clockPlan) {
+      db.run('INSERT INTO staff_clock (tenant_id, branch_id, user_id, clock_in, clock_out, work_date, note) VALUES (?,?,?,?,?,?,?)',
+        tenantId, branchId, uid, `${day}T${from}:00`, `${day}T${to}:00`, day, '');
+    }
+  }
+
+  return {
+    tenantId, branchId, shiftId,
+    users: { owner: 'owner@zeitoun.local / owner1234', manager: 'manager@zeitoun.local / manager1234', cashier: 'cashier@zeitoun.local / cashier1234', customer: 'customer@zeitoun.local / customer1234' },
+  };
+}
+
+const isMain = process.argv[1] && process.argv[1].endsWith('seed.js');
+if (isMain) {
+  const db = openDb();
+  const out = seed(db, { force: process.argv.includes('--force') });
+  console.log(JSON.stringify(out, null, 2));
+}

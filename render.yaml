@@ -1,0 +1,20 @@
+# Render blueprint: one free web service, no card, no database service.
+# The demo build is read-only and reseeds itself whenever the host gives it a
+# fresh filesystem (redeploy, restart, or waking up after the idle spin-down).
+services:
+  - type: web
+    name: maeda-restaurant-demo
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: node --no-warnings scripts/start.js
+    healthCheckPath: /login
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: 24.24.0
+      - key: MAEDA_DEMO
+        value: "1"
+      - key: MAEDA_DB
+        value: /opt/render/project/src/data/maeda.db

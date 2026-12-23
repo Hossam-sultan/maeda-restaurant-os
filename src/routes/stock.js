@@ -1,0 +1,306 @@
+import { parseMoney, parseQty, localDate } from '../util.js';
+import * as catalog from '../services/catalog.js';
+import * as inventory from '../services/inventory.js';
+import * as purchasing from '../services/purchasing.js';
+import {
+  menuPage, menuItemPage, stockPage, movesPage, transferPage, countPage, wastePage,
+  purchasesPage, purchaseNewPage, purchasePage, suppliersPage, supplierPage,
+} from '../views/pages2.js';
+import { layout } from '../views/layout.js';
+
+function wh(db, tenantId, id) {
+  return db.get('SELECT * FROM warehouses WHERE id = ? AND tenant_id = ?', Number(id), tenantId);
+}
+
+export default [
+  // ---------- menu ----------
+  {
+    method: 'GET', path: '/menu', perm: 'menu.manage',
+    handler: (ctx) => ({
+      html: menuPage(ctx, {
+        categories: catalog.listCategories(ctx.db, ctx.tenant.id),
+        items: catalog.listMenu(ctx.db, ctx.tenant.id, { activeOnly: false }),
+        addons: catalog.listAddons(ctx.db, ctx.tenant.id, false),
+      }),
+    }),
+  },
+  {
+    method: 'GET', path: '/menu/:id', perm: 'menu.manage',
+    handler: (ctx) => {
+      const item = catalog.menuItem(ctx.db, ctx.tenant.id, Number(ctx.params.id));
+      if (!item) return { html: 'not found', status: 404 };
+      return {
+        html: menuItemPage(ctx, {
+          item, recipe: catalog.recipeOf(ctx.db, item.id),
+          categories: catalog.listCategories(ctx.db, ctx.tenant.id),
+          groups: catalog.optionGroups(ctx.db, item.id).map((g) => ({
+            ...g,
+            items: g.items.map((o) => ({ ...o, stock_item_name: o.stock_item_id ? ctx.db.get('SELECT name FROM stock_items WHERE id = ?', o.stock_item_id)?.name : '' })),
+          })),
+        }),
+      };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/item', perm: 'menu.manage',
+    handler: (ctx) => {
+      catalog.saveMenuItem(ctx.db, ctx.tenant.id, { ...ctx.body, price_cents: parseMoney(ctx.body.price), userId: ctx.user.id });
+      return { redirect: '/menu', msg: 'تم الحفظ' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/category', perm: 'menu.manage',
+    handler: (ctx) => {
+      catalog.saveCategory(ctx.db, ctx.tenant.id, ctx.body);
+      return { redirect: '/menu', msg: 'تمت إضافة التصنيف' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/addon', perm: 'menu.manage',
+    handler: (ctx) => {
+      catalog.saveAddon(ctx.db, ctx.tenant.id, { ...ctx.body, price_cents: parseMoney(ctx.body.price) });
+      return { redirect: '/menu', msg: 'تمت الإضافة' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/:id/option-group', perm: 'menu.manage',
+    handler: (ctx) => {
+      catalog.saveOptionGroup(ctx.db, ctx.tenant.id, Number(ctx.params.id), ctx.body);
+      return { redirect: `/menu/${ctx.params.id}`, msg: 'تمت إضافة المجموعة' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/:id/variants', perm: 'menu.manage',
+    handler: (ctx) => {
+      const made = catalog.makeVariants(ctx.db, ctx.tenant.id, Number(ctx.params.id), Number(ctx.body.group_id));
+      return { redirect: `/menu/${ctx.params.id}`, msg: `اتعمل ${made.length} صنف فرعي` };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/option-group/:id/option', perm: 'menu.manage',
+    handler: (ctx) => {
+      const groupId = Number(ctx.params.id);
+      const group = ctx.db.get('SELECT * FROM menu_option_groups WHERE id = ? AND tenant_id = ?', groupId, ctx.tenant.id);
+      catalog.saveOptionItem(ctx.db, ctx.tenant.id, groupId, { ...ctx.body, price_cents: parseMoney(ctx.body.price) });
+      return { redirect: `/menu/${group?.menu_item_id || ''}`, msg: 'تمت إضافة الاختيار' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/option-group/:id/delete', perm: 'menu.manage',
+    handler: (ctx) => {
+      const groupId = Number(ctx.params.id);
+      const group = ctx.db.get('SELECT * FROM menu_option_groups WHERE id = ? AND tenant_id = ?', groupId, ctx.tenant.id);
+      catalog.deleteOptionGroup(ctx.db, ctx.tenant.id, groupId);
+      return { redirect: `/menu/${group?.menu_item_id || ''}`, msg: 'تم الحذف' };
+    },
+  },
+  {
+    method: 'POST', path: '/menu/:id/recipe', perm: 'menu.manage',
+    handler: (ctx) => {
+      const ids = [].concat(ctx.body.stock_item_id || []);
+      const qtys = [].concat(ctx.body.qty || []);
+      const lines = ids.map((id, i) => ({ stockItemId: Number(id), qty: qtys[i] })).filter((l) => l.stockItemId && parseQty(l.qty) > 0);
+      catalog.setRecipe(ctx.db, ctx.tenant.id, Number(ctx.params.id), lines);
+      return { redirect: `/menu/${ctx.params.id}`, msg: 'تم حفظ الوصفة' };
+    },
+  },
+
+  // ---------- stock ----------
+  {
+    method: 'GET', path: '/stock', perm: 'stock.view',
+    handler: (ctx) => ({
+      html: stockPage(ctx, {
+        items: inventory.levelsByItem(ctx.db, ctx.tenant.id, ctx.user.role === 'owner' ? null : ctx.branchId),
+        valuation: inventory.stockValuation(ctx.db, ctx.tenant.id),
+        warehouses: inventory.warehouses(ctx.db, ctx.tenant.id, ctx.user.role === 'owner' ? null : ctx.branchId),
+        low: inventory.lowStock(ctx.db, ctx.tenant.id),
+        branchId: ctx.branchId,
+      }),
+    }),
+  },
+  {
+    method: 'POST', path: '/stock/items', perm: 'stock.manage',
+    handler: (ctx) => {
+      const r = ctx.db.run(
+        'INSERT INTO stock_items (tenant_id, name, name_en, unit, cost_cents, reorder_level, active, created_at) VALUES (?,?,?,?,?,?,1,?)',
+        ctx.tenant.id, ctx.body.name, ctx.body.name_en || '', ctx.body.unit || 'kg', parseMoney(ctx.body.cost),
+        parseQty(ctx.body.reorder_level), new Date().toISOString(),
+      );
+      return { redirect: '/stock', msg: `تمت إضافة الصنف #${r.lastInsertRowid}` };
+    },
+  },
+  {
+    method: 'GET', path: '/stock/moves', perm: 'stock.view',
+    handler: (ctx) => ({
+      html: movesPage(ctx, {
+        moves: inventory.movesFeed(ctx.db, ctx.tenant.id, { itemId: ctx.query.get('item') ? Number(ctx.query.get('item')) : null, limit: 200 }),
+        items: ctx.stockItems, selected: ctx.query.get('item') || '',
+      }),
+    }),
+  },
+  {
+    method: 'GET', path: '/stock/transfer', perm: 'transfers.manage',
+    handler: (ctx) => ({
+      html: transferPage(ctx, {
+        warehouses: inventory.warehouses(ctx.db, ctx.tenant.id),
+        items: ctx.stockItems,
+        transfers: ctx.db.all(
+          `SELECT tr.*, wf.name AS from_name, wt.name AS to_name FROM transfers tr
+             JOIN warehouses wf ON wf.id = tr.from_warehouse_id JOIN warehouses wt ON wt.id = tr.to_warehouse_id
+            WHERE tr.tenant_id = ? ORDER BY tr.id DESC LIMIT 50`, ctx.tenant.id),
+      }),
+    }),
+  },
+  {
+    method: 'POST', path: '/stock/transfer', perm: 'transfers.manage',
+    handler: (ctx) => {
+      const ids = [].concat(ctx.body.stock_item_id || []);
+      const qtys = [].concat(ctx.body.qty || []);
+      const lines = ids.map((id, i) => ({ stockItemId: Number(id), qty: qtys[i] })).filter((l) => l.stockItemId && parseQty(l.qty) > 0);
+      inventory.createTransfer(ctx.db, {
+        tenant: ctx.tenant, fromWarehouseId: Number(ctx.body.from_warehouse_id),
+        toWarehouseId: Number(ctx.body.to_warehouse_id), lines, note: ctx.body.note || '', userId: ctx.user.id,
+      });
+      return { redirect: '/stock/transfer', msg: 'تم التحويل' };
+    },
+  },
+  {
+    method: 'POST', path: '/stock/transfer/:id/receive', perm: 'transfers.manage',
+    handler: (ctx) => {
+      inventory.receiveTransfer(ctx.db, { tenant: ctx.tenant, transferId: Number(ctx.params.id), userId: ctx.user.id });
+      return { redirect: '/stock/transfer', msg: 'تم الاستلام' };
+    },
+  },
+  {
+    method: 'GET', path: '/stock/count', perm: 'counts.manage',
+    handler: (ctx) => {
+      const whId = Number(ctx.query.get('wh') || ctx.db.get("SELECT id FROM warehouses WHERE tenant_id = ? ORDER BY id LIMIT 1", ctx.tenant.id)?.id);
+      const items = ctx.db.all(
+        `SELECT s.id, s.name, s.unit, COALESCE(sl.qty,0) AS qty FROM stock_items s
+           LEFT JOIN stock_levels sl ON sl.stock_item_id = s.id AND sl.warehouse_id = ?
+          WHERE s.tenant_id = ? AND s.active = 1 ORDER BY s.name`, whId, ctx.tenant.id);
+      return { html: countPage(ctx, { warehouses: inventory.warehouses(ctx.db, ctx.tenant.id), items, selectedWh: whId }) };
+    },
+  },
+  {
+    method: 'POST', path: '/stock/count', perm: 'counts.manage',
+    handler: (ctx) => {
+      const lines = Object.entries(ctx.body)
+        .filter(([k]) => k.startsWith('counted_'))
+        .map(([k, v]) => ({ stockItemId: Number(k.slice('counted_'.length)), countedQty: v }))
+        .filter((l) => l.countedQty !== '');
+      inventory.countStock(ctx.db, {
+        tenant: ctx.tenant, warehouseId: Number(ctx.body.warehouse_id), lines, note: ctx.body.note || '', userId: ctx.user.id,
+      });
+      return { redirect: '/stock', msg: 'تم الجرد' };
+    },
+  },
+  {
+    method: 'GET', path: '/stock/waste', perm: 'stock.manage',
+    handler: (ctx) => ({
+      html: wastePage(ctx, { warehouses: inventory.warehouses(ctx.db, ctx.tenant.id), items: ctx.stockItems }),
+    }),
+  },
+  {
+    method: 'POST', path: '/stock/waste', perm: 'stock.manage',
+    handler: (ctx) => {
+      inventory.recordWaste(ctx.db, {
+        tenant: ctx.tenant, warehouseId: Number(ctx.body.warehouse_id), stockItemId: Number(ctx.body.stock_item_id),
+        qty: ctx.body.qty, reason: ctx.body.reason || '', userId: ctx.user.id,
+      });
+      return { redirect: '/stock', msg: 'تم تسجيل الهالك' };
+    },
+  },
+
+  // ---------- purchases ----------
+  {
+    method: 'GET', path: '/purchases', perm: 'purchases.view',
+    handler: (ctx) => ({ html: purchasesPage(ctx, { purchases: purchasing.purchases(ctx.db, ctx.tenant.id) }) }),
+  },
+  {
+    method: 'GET', path: '/purchases/new', perm: 'purchases.manage',
+    handler: (ctx) => ({
+      html: purchaseNewPage(ctx, {
+        suppliers: purchasing.suppliers(ctx.db, ctx.tenant.id),
+        items: ctx.stockItems, branchId: ctx.branchId,
+      }),
+    }),
+  },
+  {
+    method: 'POST', path: '/purchases', perm: 'purchases.manage',
+    handler: (ctx) => {
+      const ids = [].concat(ctx.body.stock_item_id || []);
+      const qtys = [].concat(ctx.body.qty || []);
+      const costs = [].concat(ctx.body.unit_cost || []);
+      const lines = ids.map((id, i) => ({ stockItemId: Number(id), qty: qtys[i], unitCostCents: parseMoney(costs[i]) }))
+        .filter((l) => l.stockItemId && parseQty(l.qty) > 0);
+      const id = purchasing.createPurchase(ctx.db, {
+        tenant: ctx.tenant, branchId: Number(ctx.body.branch_id) || ctx.branchId, supplierId: Number(ctx.body.supplier_id),
+        lines, taxRate: ctx.body.tax_rate === '' ? null : Number(ctx.body.tax_rate), notes: ctx.body.notes || '', userId: ctx.user.id,
+      });
+      return { redirect: `/purchases/${id}`, msg: 'تم حفظ أمر الشراء' };
+    },
+  },
+  {
+    method: 'GET', path: '/purchases/:id', perm: 'purchases.view',
+    handler: (ctx) => {
+      const p = ctx.db.get('SELECT * FROM purchases WHERE id = ? AND tenant_id = ?', Number(ctx.params.id), ctx.tenant.id);
+      if (!p) return { html: 'not found', status: 404 };
+      const sup = ctx.db.get('SELECT * FROM suppliers WHERE id = ?', p.supplier_id);
+      return { html: purchasePage(ctx, { purchase: p, lines: purchasing.purchaseLines(ctx.db, p.id), supplierName: sup?.name || '' }) };
+    },
+  },
+  {
+    method: 'POST', path: '/purchases/:id/receive', perm: 'purchases.manage',
+    handler: (ctx) => {
+      purchasing.receivePurchase(ctx.db, { tenant: ctx.tenant, purchaseId: Number(ctx.params.id), userId: ctx.user.id });
+      return { redirect: `/purchases/${ctx.params.id}`, msg: 'تم الاستلام وتحديث المخزون' };
+    },
+  },
+  {
+    method: 'POST', path: '/purchases/:id/cancel', perm: 'purchases.manage',
+    handler: (ctx) => {
+      purchasing.cancelPurchase(ctx.db, { tenant: ctx.tenant, purchaseId: Number(ctx.params.id), userId: ctx.user.id });
+      return { redirect: '/purchases', msg: 'تم الإلغاء' };
+    },
+  },
+
+  // ---------- suppliers ----------
+  {
+    method: 'GET', path: '/suppliers', perm: 'suppliers.view',
+    handler: (ctx) => ({ html: suppliersPage(ctx, { suppliers: purchasing.suppliers(ctx.db, ctx.tenant.id) }) }),
+  },
+  {
+    method: 'POST', path: '/suppliers', perm: 'suppliers.manage',
+    handler: (ctx) => {
+      purchasing.saveSupplier(ctx.db, ctx.tenant.id, { ...ctx.body, opening_balance_cents: parseMoney(ctx.body.opening_balance) });
+      return { redirect: '/suppliers', msg: 'تمت إضافة المورد' };
+    },
+  },
+  {
+    method: 'GET', path: '/suppliers/:id', perm: 'suppliers.view',
+    handler: (ctx) => {
+      const sup = purchasing.supplier(ctx.db, ctx.tenant.id, Number(ctx.params.id));
+      if (!sup) return { html: 'not found', status: 404 };
+      const balance = purchasing.supplierBalance(ctx.db, ctx.tenant.id, sup.id);
+      const aging = purchasing.payablesAging(ctx.db, ctx.tenant.id).filter((a) => a.supplier_id === sup.id);
+      return {
+        html: supplierPage(ctx, {
+          supplier: sup, balance, aging,
+          purchases: purchasing.purchases(ctx.db, ctx.tenant.id, { supplierId: sup.id }),
+          payments: purchasing.supplierPayments(ctx.db, sup.id),
+        }),
+      };
+    },
+  },
+  {
+    method: 'POST', path: '/suppliers/:id/pay', perm: 'suppliers.manage',
+    handler: (ctx) => {
+      purchasing.paySupplier(ctx.db, {
+        tenant: ctx.tenant, supplierId: Number(ctx.params.id), amountCents: parseMoney(ctx.body.amount),
+        method: ctx.body.method || 'cash', note: ctx.body.note || '', userId: ctx.user.id,
+      });
+      return { redirect: `/suppliers/${ctx.params.id}`, msg: 'تم تسجيل السداد' };
+    },
+  },
+];

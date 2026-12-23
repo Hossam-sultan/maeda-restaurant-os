@@ -1,0 +1,22 @@
+{
+  "name": "maeda-restaurant-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Maeda — restaurant management system: POS, kitchen display, stock, suppliers, shifts, reports. Arabic/English, offline, self-hosted.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0 <27"
+  },
+  "scripts": {
+    "start": "node --no-warnings scripts/start.js",
+    "seed": "node --no-warnings src/seed.js",
+    "test": "node --no-warnings --test tests/*.test.js",
+    "backup": "node --no-warnings scripts/backup.js",
+    "build:css": "tailwindcss -i src/input.css -o public/tailwind.css --minify",
+    "watch:css": "tailwindcss -i src/input.css -o public/tailwind.css --watch",
+    "serve": "node --no-warnings src/server.js"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}
