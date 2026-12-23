@@ -1,7 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
 COPY . .
-ENV MAEDA_DB=/data/maeda.db PORT=3000
-VOLUME ["/data"]
+ENV PORT=3000
 EXPOSE 3000
-CMD ["node","--no-warnings","src/server.js"]
+CMD ["node","--no-warnings","scripts/start.js"]
