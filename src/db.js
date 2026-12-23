@@ -37,6 +37,8 @@ export function openDb(file = process.env.MAEDA_DB || path.join(__dirname, '..',
     ['sessions', 'last_seen', "ALTER TABLE sessions ADD COLUMN last_seen TEXT NOT NULL DEFAULT ''"],
     ['sessions', 'locked', 'ALTER TABLE sessions ADD COLUMN locked INTEGER NOT NULL DEFAULT 0'],
     ['menu_option_groups', 'option_item_id', 'ALTER TABLE menu_option_groups ADD COLUMN option_item_id INTEGER'],
+    ['users', 'hourly_rate_cents', 'ALTER TABLE users ADD COLUMN hourly_rate_cents INTEGER NOT NULL DEFAULT 0'],
+    ['stock_count_lines', 'unit_cost_cents', 'ALTER TABLE stock_count_lines ADD COLUMN unit_cost_cents INTEGER NOT NULL DEFAULT 0'],
     ['tenants', 'idle_lock_minutes', 'ALTER TABLE tenants ADD COLUMN idle_lock_minutes INTEGER NOT NULL DEFAULT 15'],
   ];
   for (const [table, column, sql] of migrations) {
@@ -55,6 +57,18 @@ export function openDb(file = process.env.MAEDA_DB || path.join(__dirname, '..',
     id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL, name TEXT NOT NULL, name_en TEXT NOT NULL DEFAULT '',
     price_cents INTEGER NOT NULL DEFAULT 0, stock_item_id INTEGER, qty REAL NOT NULL DEFAULT 0,
     sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS supplier_prices (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, supplier_id INTEGER, stock_item_id INTEGER NOT NULL,
+    purchase_id INTEGER, unit_cost_cents INTEGER NOT NULL, purchased_at TEXT NOT NULL)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS targets (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, branch_id INTEGER NOT NULL,
+    month TEXT NOT NULL, sales_cents INTEGER NOT NULL DEFAULT 0,
+    food_cost_pct REAL NOT NULL DEFAULT 0, labour_pct REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, UNIQUE (tenant_id, branch_id, month))`);
+  db.exec(`CREATE TABLE IF NOT EXISTS user_rates (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+    effective_from TEXT NOT NULL, rate_cents INTEGER NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE (user_id, effective_from))`);
   db.exec(`CREATE TABLE IF NOT EXISTS reservations (
     id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, branch_id INTEGER NOT NULL,
     name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', party_size INTEGER NOT NULL DEFAULT 2,

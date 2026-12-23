@@ -36,6 +36,9 @@ export function usersPage(ctx, { users, branches }) {
   const lang = ctx.lang;
   const rows = users.map((u) => [
     esc(u.name), esc(u.email), esc(lang === 'en' ? ROLES[u.role]?.en : ROLES[u.role]?.ar) || esc(u.role), esc(u.branch_name || '-'),
+    `<form method="post" action="/users/${u.id}/rate" class="row" style="margin:0">${csrfField(ctx)}
+      <input name="hourly_rate" value="${((u.hourly_rate_cents || 0) / 100).toFixed(2)}" dir="ltr" style="width:90px" title="${t(lang, 'أجر الساعة', 'Hourly rate')}">
+      <button class="btn sm ghost">${t(lang, 'حفظ', 'Save')}</button></form>`,
     u.active ? badge(t(lang, 'نشط', 'Active'), 'ok') : badge(t(lang, 'موقوف', 'Disabled'), 'bad'),
     `<form method="post" action="/users/${u.id}/role" class="row" style="margin:0">${csrfField(ctx)}
       ${select('role', Object.entries(ROLES).map(([k, v]) => ({ value: k, label: lang === 'en' ? v.en : v.ar })), u.role)}
@@ -43,7 +46,7 @@ export function usersPage(ctx, { users, branches }) {
   ]);
   return layout(ctx, t(lang, 'المستخدمين', 'Users'), `
     ${card(t(lang, 'المستخدمين والصلاحيات', 'Users & roles'), table(
-      [t(lang, 'الاسم', 'Name'), t(lang, 'الإيميل', 'Email'), t(lang, 'الدور', 'Role'), t(lang, 'الفرع', 'Branch'), t(lang, 'الحالة', 'Status'), ''],
+      [t(lang, 'الاسم', 'Name'), t(lang, 'الإيميل', 'Email'), t(lang, 'الدور', 'Role'), t(lang, 'الفرع', 'Branch'), t(lang, 'أجر الساعة', 'Hourly rate'), t(lang, 'الحالة', 'Status'), ''],
       rows,
     ))}
     ${card(t(lang, 'مستخدم جديد', 'New user'), `<form method="post" action="/users" class="row">${csrfField(ctx)}
@@ -389,5 +392,95 @@ export function reservationsPage(ctx, { date, reservations, waitlist, stats, tab
       [t(lang, 'اليوم', 'Day'), t(lang, 'حجوزات', 'Bookings'), t(lang, 'أفراد', 'Guests'), t(lang, 'مجاش', 'No-shows')],
       weekAhead.map((w) => [esc(w.date), String(w.bookings), String(w.guests), String(w.no_shows)]),
     )) : ''}
+  `);
+}
+
+export function importPage(ctx, { kind = 'menu', preview = null, csv = '', done = null }) {
+  const lang = ctx.lang;
+  const sample = kind === 'menu'
+    ? 'name,price,category,name_en,station\nكفتة,180,مشويات,Kofta,grill\nبيبسي,25,مشروبات,Pepsi,bar'
+    : 'name,unit,cost,reorder,qty\nلحمة مفرومة,kg,320,10,25\nجبنة شيدر,kg,280,5,12';
+  const rows = preview ? preview.parsed.slice(0, 100).map((p) => [
+    String(p.line), esc(p.name), esc(p.name_en || ''),
+    kind === 'menu' ? money(p.price_cents) : esc(p.unit),
+    kind === 'menu' ? esc(p.category) : money(p.cost_cents),
+    kind === 'menu' ? esc(p.station) : String(p.qty || 0),
+    p.exists ? badge(t(lang, 'موجود', 'exists'), 'warn') : badge(t(lang, 'جديد', 'new'), 'ok'),
+  ]) : [];
+  return layout(ctx, t(lang, 'استيراد من ملف', 'Import from a file'), `
+    ${done ? `<div class="alerts"><div class="alert ok">${t(lang, 'تم', 'Done')}: ${esc(done)}</div></div>` : ''}
+    ${card(t(lang, 'استيراد', 'Import'), `<form method="post" action="/import/preview">
+      ${csrfField(ctx)}
+      <div class="row">
+        <div class="field"><label>${t(lang, 'بتستورد إيه؟', 'What are you importing?')}</label>
+          ${select('kind', [{ value: 'menu', label: t(lang, 'أصناف المنيو', 'Menu items') }, { value: 'stock', label: t(lang, 'أصناف المخزون', 'Stock items') }], kind)}</div>
+      </div>
+      <div class="field"><label>${t(lang, 'الصق محتوى الملف هنا', 'Paste the file contents here')}</label>
+        <textarea name="csv" rows="10" dir="ltr" style="width:100%;font-family:monospace">${esc(csv || '')}</textarea></div>
+      <button class="btn">${t(lang, 'راجع قبل الحفظ', 'Preview before saving')}</button>
+      <p class="small muted">${t(lang, 'الأعمدة:', 'Columns:')} <span dir="ltr">${esc(kind === 'menu' ? 'name, price, category, name_en, station' : 'name, unit, cost, reorder, qty')}</span></p>
+      <p class="small muted">${t(lang, 'مثال:', 'Example:')}</p>
+      <pre class="sql" dir="ltr">${esc(sample)}</pre>
+    </form>`)}
+
+    ${preview ? card(t(lang, 'المراجعة', 'Preview'), `
+      <div class="grid stats">
+        ${stat(t(lang, 'سطور', 'Rows'), String(preview.total))}
+        ${stat(t(lang, 'جاهزة', 'Ready'), String(preview.parsed.length), '', 'ok')}
+        ${stat(t(lang, 'فيها مشكلة', 'With a problem'), String(preview.errors.length), '', preview.errors.length ? 'bad' : '')}
+        ${stat(t(lang, 'موجودة قبل كده', 'Already exist'), String(preview.parsed.filter((p) => p.exists).length))}
+      </div>
+      ${preview.errors.length ? `<div class="alerts">${preview.errors.slice(0, 20).map((e) => `<div class="alert err">${t(lang, 'سطر', 'Line')} ${e.line}: ${esc(e.message)}</div>`).join('')}</div>` : ''}
+      ${table(
+        [t(lang, 'سطر', 'Line'), t(lang, 'الاسم', 'Name'), t(lang, 'إنجليزي', 'English'),
+          kind === 'menu' ? t(lang, 'السعر', 'Price') : t(lang, 'الوحدة', 'Unit'),
+          kind === 'menu' ? t(lang, 'التصنيف', 'Category') : t(lang, 'التكلفة', 'Cost'),
+          kind === 'menu' ? t(lang, 'المحطة', 'Station') : t(lang, 'الكمية', 'Qty'),
+          t(lang, 'الحالة', 'Status')],
+        rows, { empty: t(lang, 'مفيش سطور صالحة', 'No usable rows') },
+      )}
+      <form method="post" action="/import/commit" class="row" style="margin-top:.6rem">
+        ${csrfField(ctx)}
+        <input type="hidden" name="kind" value="${esc(kind)}">
+        <input type="hidden" name="csv" value="${esc(csv)}">
+        <div class="field small"><label>${t(lang, 'لو الصنف موجود', 'If the item exists')}</label>
+          ${select('update_existing', [{ value: '0', label: t(lang, 'سيبه زي ما هو', 'Leave it alone') }, { value: '1', label: t(lang, 'حدّثه من الملف', 'Update it from the file') }], '0')}</div>
+        <button class="btn" ${preview.errors.length ? 'disabled' : ''}>${t(lang, 'استورد', 'Import')}</button>
+      </form>`) : ''}
+  `);
+}
+
+export function targetsPage(ctx, { branches, branchId, month, progress, target }) {
+  const lang = ctx.lang;
+  const pct = progress.sales_pct_of_target;
+  const bar = pct === null ? '' : `<div style="background:#e5e7eb;border-radius:6px;height:10px;overflow:hidden;margin:.4rem 0">
+    <div style="height:10px;width:${Math.min(100, pct)}%;background:${pct >= 100 ? '#15803d' : pct >= 70 ? '#ca8a04' : '#b91c1c'}"></div></div>`;
+  return layout(ctx, t(lang, 'الأهداف الشهرية', 'Monthly targets'), `
+    ${card(t(lang, 'هدف الشهر', 'This month\'s target'), `<form method="post" action="/targets" class="row">
+      ${csrfField(ctx)}
+      <div class="field"><label>${t(lang, 'الفرع', 'Branch')}</label>
+        ${select('branch_id', branches.map((b) => ({ value: b.id, label: b.name })), branchId)}</div>
+      <div class="field small"><label>${t(lang, 'الشهر', 'Month')}</label><input name="month" value="${esc(month)}" dir="ltr" placeholder="2026-12"></div>
+      <div class="field small"><label>${t(lang, 'هدف المبيعات', 'Sales target')}</label><input name="sales" value="${target ? (target.sales_cents / 100).toFixed(0) : ''}" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'أقصى تكلفة طعام %', 'Food cost ceiling %')}</label><input name="food_cost_pct" value="${target ? target.food_cost_pct : 35}" dir="ltr"></div>
+      <div class="field small"><label>${t(lang, 'أقصى نسبة عمالة %', 'Labour ceiling %')}</label><input name="labour_pct" value="${target ? target.labour_pct : 25}" dir="ltr"></div>
+      <button class="btn">${t(lang, 'احفظ الهدف', 'Save target')}</button>
+    </form>
+    <p class="small muted">${t(lang, 'الهدف بيتقارن بالواقع كل يوم، ولما أي خط يتعدى بيظهر تنبيه على لوحة التحكم.', 'The target is compared with reality every day, and the dashboard raises a line when one is crossed.')}</p>`)}
+
+    ${target ? card(`${t(lang, 'المسار', 'Pacing')} · ${esc(progress.month)}`, `
+      <div class="grid stats">
+        ${stat(t(lang, 'المبيعات', 'Sales so far'), money(progress.sales_cents), `${pct}% ${t(lang, 'من الهدف', 'of target')}`, pct >= 100 ? 'ok' : pct >= 70 ? 'warn' : 'bad')}
+        ${stat(t(lang, 'على المسار', 'Pacing to'), money(progress.projected_sales_cents), `${progress.elapsed}/${progress.days} ${t(lang, 'يوم', 'days')}`, progress.sales_behind ? 'warn' : 'ok')}
+        ${stat(t(lang, 'تكلفة الطعام', 'Food cost'), `${progress.food_cost_pct}%`, `${t(lang, 'الحد', 'ceiling')} ${target.food_cost_pct}%`, progress.food_over ? 'bad' : 'ok')}
+        ${stat(t(lang, 'نسبة العمالة', 'Labour'), `${progress.labour_pct}%`, `${t(lang, 'الحد', 'ceiling')} ${target.labour_pct}%`, progress.labour_over ? 'bad' : 'ok')}
+      </div>
+      ${bar}
+      ${progress.food_over || progress.labour_over || progress.sales_behind ? `<div class="alerts">
+        ${progress.food_over ? `<div class="alert err">${t(lang, 'تكلفة الطعام عدّت الحد', 'Food cost is over the ceiling')}</div>` : ''}
+        ${progress.labour_over ? `<div class="alert err">${t(lang, 'نسبة العمالة عدّت الحد', 'Labour is over the ceiling')}</div>` : ''}
+        ${progress.sales_behind ? `<div class="alert warn">${t(lang, 'المبيعات ورا المسار المطلوب للهدف', 'Sales are behind the pace the target needs')}</div>` : ''}
+      </div>` : `<div class="alerts"><div class="alert ok">${t(lang, 'كله داخل الحدود', 'Everything is inside its line')}</div></div>`}
+    `) : card(t(lang, 'مفيش هدف', 'No target yet'), `<p class="muted">${t(lang, 'حدد هدف الشهر فوق عشان النظام يتابع المسار ويطلع تنبيه.', 'Set a target above so the system can follow the pace and raise an alert.')}</p>`)}
   `);
 }

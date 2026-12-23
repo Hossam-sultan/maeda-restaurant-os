@@ -50,7 +50,11 @@ export function fmtDate(iso, tz = DEFAULT_TZ) {
 
 export function fmtDateTime(iso, tz = DEFAULT_TZ) {
   if (!iso) return '';
-  return dtf(tz, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+  const text = dtf(tz, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+  // A date and a time in one cell are two number runs around a comma; inside a
+  // right-to-left table the browser reorders them into nonsense. Isolate the
+  // whole thing so it always reads left to right.
+  return `\u2066${text}\u2069`;
 }
 
 /** Money: stored as integer piastres (1 EGP = 100). */

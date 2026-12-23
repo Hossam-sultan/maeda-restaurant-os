@@ -118,6 +118,30 @@ Change every one of these before any real use (Users page, or Settings).
 **Reports**
 Fourteen reports: daily sales, items and margin, categories, channels, payment methods, peak hours, staff performance, stock and valuation, waste, supplier payables, customer receivables, expenses, VAT, profit and loss. Every report exports CSV.
 
+**Monthly targets and alerts**
+- A target per branch per month: sales, a food cost ceiling and a labour ceiling.
+- The page shows sales so far against the target, where the month is pacing to by today, and food cost and labour against their ceilings.
+- The dashboard raises a line when any of the three is crossed, in the same place as the other warnings, so an owner sees it without opening a report.
+
+**Labour cost**
+- An hourly rate per employee, effective-dated: raising a wage today does not change last month's labour percentage.
+- Labour cost, hours, labour as a percentage of sales and sales per labour hour, on the dashboard and per employee.
+- Employees with no rate are counted and flagged, so a missing wage cannot quietly flatter the number.
+
+**Importing a list**
+- CSV import for menu items and stock items: paste the file, see a preview with every problem reported by line number, then import.
+- Existing items are skipped by default, or updated from the file if the owner chooses. New categories are created as needed, and a stock import can carry an opening quantity into the warehouse.
+
+**Stock count history**
+- Every count is kept: the warehouse, the day, who counted, and every line with the system quantity, what was found and the unit cost on that day.
+- The history page totals the shortage, the surplus and the net difference, so an owner can see whether losses are getting worse month over month.
+- A count is never rewritten by a later price change: the cost of the shortage is the cost on the day it was found.
+
+**Supplier price history**
+- Every received purchase line is kept: what was paid, to which supplier, on which date.
+- A prices page lists each item with the last price, the price before it and the change, the cheapest supplier we have bought it from, and the average cost that feeds costing.
+- Any item opens its own history, so an owner can see exactly when a supplier moved and by how much before he argues about it.
+
 **Menu pricing**
 - A prices page lists every item with its price, recipe cost and margin, and lets the owner set new prices in one save.
 - Bulk change by percentage for a whole category (for example +10% on the grill section when meat goes up), with rounding to the pound so prices read 45 and 50 rather than 44.75. Every change is written to the audit log with the old and new price.
@@ -235,7 +259,7 @@ The suite includes a pass that hits every GET page with hostile query parameters
 ```bash
 npm install          # once, development only (Tailwind CLI)
 npm run build:css    # rebuilds public/tailwind.css
-npm test             # 84 tests: order accounting, stock, purchasing, drawer, permissions, CSRF, QR, rota, bookings, e-invoice, demo mode
+npm test             # 95 tests: order accounting, stock, purchasing, drawer, permissions, CSRF, QR, rota, bookings, e-invoice, demo mode
 ```
 
 ## What still needs work before selling to customers, honestly

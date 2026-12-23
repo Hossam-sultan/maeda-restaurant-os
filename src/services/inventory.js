@@ -157,9 +157,10 @@ export function countStock(db, { tenant, warehouseId, lines, note = '', userId =
     for (const l of clean) {
       const system = level(db, warehouseId, l.stockItemId);
       const counted = parseQty(l.countedQty);
+      const item = db.get('SELECT cost_cents FROM stock_items WHERE id = ?', l.stockItemId);
       db.run(
-        'INSERT INTO stock_count_lines (count_id, stock_item_id, system_qty, counted_qty) VALUES (?,?,?,?)',
-        id, l.stockItemId, system, counted,
+        'INSERT INTO stock_count_lines (count_id, stock_item_id, system_qty, counted_qty, unit_cost_cents) VALUES (?,?,?,?,?)',
+        id, l.stockItemId, system, counted, item?.cost_cents ?? 0,
       );
       const diff = Math.round((counted - system) * 1000) / 1000;
       if (diff !== 0) {
@@ -173,6 +174,59 @@ export function countStock(db, { tenant, warehouseId, lines, note = '', userId =
     audit(db, { tenantId: tenant.id, userId, action: 'stock.count', entity: 'stock_count', entityId: id });
     return id;
   });
+}
+
+// Every count we have ever closed, newest first, with what it cost. The lines
+// keep the unit cost as it was on the day of the count, so a price change
+// later never rewrites the value of an old shortage.
+export function counts(db, tenantId, { limit = 60 } = {}) {
+  const rows = db.all(
+    `SELECT c.*, w.name AS warehouse, b.name AS branch, u.name AS user_name,
+            (SELECT COUNT(*) FROM stock_count_lines l WHERE l.count_id = c.id) AS line_count,
+            (SELECT COUNT(*) FROM stock_count_lines l WHERE l.count_id = c.id
+               AND ROUND(l.counted_qty - l.system_qty, 3) != 0) AS off_count,
+            (SELECT COALESCE(SUM((l.counted_qty - l.system_qty) * l.unit_cost_cents), 0)
+               FROM stock_count_lines l WHERE l.count_id = c.id) AS variance_cents,
+            (SELECT COALESCE(SUM(ABS(l.counted_qty - l.system_qty) * l.unit_cost_cents), 0)
+               FROM stock_count_lines l WHERE l.count_id = c.id) AS absolute_cents
+       FROM stock_counts c
+       LEFT JOIN warehouses w ON w.id = c.warehouse_id
+       LEFT JOIN branches b ON b.id = w.branch_id
+       LEFT JOIN users u ON u.id = c.user_id
+      WHERE c.tenant_id = ?
+      ORDER BY c.created_at DESC, c.id DESC LIMIT ?`,
+    tenantId, limit,
+  );
+  return rows.map((r) => ({ ...r, variance_cents: Math.round(r.variance_cents), absolute_cents: Math.round(r.absolute_cents) }));
+}
+
+// One count in full: every counted line with the system quantity, what was
+// found, the difference and what that difference was worth.
+export function countDetail(db, tenantId, countId) {
+  const count = db.get(
+    `SELECT c.*, w.name AS warehouse, b.name AS branch, u.name AS user_name
+       FROM stock_counts c
+       LEFT JOIN warehouses w ON w.id = c.warehouse_id
+       LEFT JOIN branches b ON b.id = w.branch_id
+       LEFT JOIN users u ON u.id = c.user_id
+      WHERE c.id = ? AND c.tenant_id = ?`,
+    countId, tenantId,
+  );
+  if (!count) return null;
+  const lines = db.all(
+    `SELECT l.*, s.name AS item_name, s.unit,
+            ROUND(l.counted_qty - l.system_qty, 3) AS diff_qty,
+            ROUND((l.counted_qty - l.system_qty) * l.unit_cost_cents) AS diff_cents
+       FROM stock_count_lines l LEFT JOIN stock_items s ON s.id = l.stock_item_id
+      WHERE l.count_id = ?
+      ORDER BY ABS(l.counted_qty - l.system_qty) DESC, s.name`,
+    countId,
+  );
+  const totals = lines.reduce((a, l) => ({
+    short: a.short + (l.diff_qty < 0 ? -l.diff_cents : 0),
+    over: a.over + (l.diff_qty > 0 ? l.diff_cents : 0),
+  }), { short: 0, over: 0 });
+  return { count, lines, totals: { ...totals, net: totals.over - totals.short } };
 }
 
 export function recordWaste(db, { tenant, warehouseId, stockItemId, qty, reason = '', userId = null }) {

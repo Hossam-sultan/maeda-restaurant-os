@@ -10,6 +10,7 @@ import { makeVariants } from './services/catalog.js';
 import { issueCard } from './services/giftcards.js';
 import { addEntry as addRota, weekStart, weekDays } from './services/rota.js';
 import * as resv from './services/reservations.js';
+import { countStock } from './services/inventory.js';
 
 function rnd(seed) {
   let s = seed;
@@ -275,6 +276,60 @@ export function seed(db, { force = false } = {}) {
     });
   }
 
+  // hourly rates, effective-dated so the demo shows a real labour percentage
+  {
+    const rates = [
+      [users.manager, 6000], [users.cashier, 3500], [users.waiter, 3000],
+      [users.kitchen, 4500], [users.store, 3000],
+    ];
+    const from = addDays(rotaToday, -60);
+    for (const [uid, cents] of rates) {
+      if (!uid) continue;
+      db.run('INSERT INTO user_rates (tenant_id, user_id, effective_from, rate_cents, created_at) VALUES (?,?,?,?,?)',
+        tenantId, uid, from, cents, now());
+      db.run('UPDATE users SET hourly_rate_cents = ? WHERE id = ?', cents, uid);
+    }
+  }
+
+  // a second purchase at higher prices, so supplier price history shows a change
+  {
+    const lines = db.all('SELECT * FROM purchase_lines WHERE purchase_id = (SELECT id FROM purchases ORDER BY id LIMIT 1)');
+    if (lines.length) {
+      const po = createPurchase(db, {
+        tenant, branchId, supplierId: suppliers[0], userId: users.store,
+        lines: lines.map((l) => ({ stockItemId: l.stock_item_id, qty: l.qty, unitCostCents: Math.round(l.unit_cost_cents * 1.12) })),
+        notes: 'ارتفاع أسعار المورد',
+      });
+      receivePurchase(db, { tenant, purchaseId: po, userId: users.store });
+      db.run("UPDATE purchases SET order_date = ?, received_at = ? WHERE id = ?",
+        addDays(rotaToday, -5), `${addDays(rotaToday, -5)}T10:00:00`, po);
+      db.run("UPDATE supplier_prices SET purchased_at = ? WHERE purchase_id = ?", `${addDays(rotaToday, -5)}T10:00:00`, po);
+      // the first purchase is the older one, so the demo reads as a price rise
+      db.run("UPDATE supplier_prices SET purchased_at = ? WHERE purchase_id != ?", `${addDays(rotaToday, -12)}T10:00:00`, po);
+    }
+  }
+
+  // two stock counts in the past, so the variance history has something to read
+  {
+    const items = db.all('SELECT id, name FROM stock_items WHERE tenant_id = ? ORDER BY id LIMIT 6', tenantId);
+    const levels = db.all('SELECT stock_item_id, qty FROM stock_levels WHERE warehouse_id = ?', mainWh);
+    const qtyOf = new Map(levels.map((l) => [l.stock_item_id, l.qty]));
+    const rounds = [
+      { back: 21, note: 'جرد آخر الشهر', misses: { 0: -0.4, 2: -0.25, 3: 0.1 } },
+      { back: 7, note: 'جرد أسبوعي', misses: { 0: -0.15, 1: -0.3 } },
+    ];
+    for (const r of rounds) {
+      const lines = items.map((it, idx) => ({
+        stockItemId: it.id,
+        countedQty: Math.max(0, Math.round(((qtyOf.get(it.id) || 0) + (r.misses[idx] || 0)) * 1000) / 1000),
+      }));
+      const id = countStock(db, { tenant, warehouseId: mainWh, lines, note: r.note, userId: users.store });
+      const stamp = `${addDays(rotaToday, -r.back)}T09:30:00`;
+      db.run('UPDATE stock_counts SET created_at = ?, closed_at = ? WHERE id = ?', stamp, stamp, id);
+      db.run("UPDATE stock_moves SET created_at = ? WHERE ref_type = 'count' AND ref_id = ?", stamp, id);
+    }
+  }
+
   // clock-ins for the last three days, so planned vs actual has real data
   const clockPlan = [
     [users.manager, '10:00', '20:05'],
@@ -323,6 +378,16 @@ export function seed(db, { force = false } = {}) {
       new Date(Date.now() - 42 * 60000).toISOString(), new Date(Date.now() - 8 * 60000).toISOString(), seated);
     db.run("UPDATE waitlist SET status = 'seated' WHERE id = ?", seated);
     void w1;
+  }
+
+  // a monthly target for the demo, so the pacing page has something to pace against
+  {
+    const month = rotaToday.slice(0, 7);
+    db.run(
+      `INSERT INTO targets (tenant_id, branch_id, month, sales_cents, food_cost_pct, labour_pct, created_at)
+       VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id, branch_id, month) DO UPDATE SET sales_cents = excluded.sales_cents`,
+      tenantId, branchId, month, 50000000, 33, 25, now(),
+    );
   }
 
   return {

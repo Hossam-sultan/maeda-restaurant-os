@@ -1,6 +1,7 @@
 import { now, localDate, parseQty } from '../util.js';
 import { audit, nextNumber, branchWarehouse } from '../db.js';
 import { addMove, itemStock } from './inventory.js';
+import { recordPurchase } from './prices.js';
 
 export function suppliers(db, tenantId, search = '') {
   const params = [tenantId];
@@ -117,6 +118,7 @@ export function receivePurchase(db, { tenant, purchaseId, userId = null, warehou
         note: p.number, userId, tenant,
       });
     }
+    recordPurchase(db, { tenantId: tenant.id, supplierId: p.supplier_id, purchaseId, lines, at: now() });
     db.run("UPDATE purchases SET status='received', received_at=? WHERE id=?", now(), purchaseId);
     audit(db, { tenantId: tenant.id, userId, action: 'purchase.receive', entity: 'purchase', entityId: purchaseId, detail: p.number });
     return true;

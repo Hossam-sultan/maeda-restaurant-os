@@ -1,4 +1,4 @@
-import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate } from '../util.js';
+import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate, now } from '../util.js';
 import { createUser, setRole, ROLES, can } from '../auth.js';
 import * as customersSvc from '../services/customers.js';
 import * as expensesSvc from '../services/expenses.js';
@@ -12,13 +12,15 @@ import * as timeclock from '../services/timeclock.js';
 import * as giftcards from '../services/giftcards.js';
 import * as einvoice from '../services/einvoice.js';
 import * as rota from '../services/rota.js';
+import * as importer from '../services/importer.js';
+import * as targetsSvc from '../services/targets.js';
 import * as reservations from '../services/reservations.js';
 import { LIBRARY, findEntry, searchLibrary, runEntry, entryCsv } from '../library.js';
 import {
   customersPage, customerPage, expensesPage, shiftsPage, shiftPage, zReportPage, auditPage, giftCardsPage,
 } from '../views/pages3.js';
 import { reportsPage, reportPage, libraryPage, libraryEntryPage, diagramPage, REPORT_LIST } from '../views/pages4.js';
-import { settingsPage, usersPage, portalPage, portalOrderPage, qrMenuPage, timeclockPage, einvoicePage, rotaPage, reservationsPage } from '../views/pages5.js';
+import { settingsPage, usersPage, portalPage, portalOrderPage, qrMenuPage, timeclockPage, einvoicePage, rotaPage, reservationsPage, importPage, targetsPage } from '../views/pages5.js';
 import { layout, t } from '../views/layout.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -413,6 +415,74 @@ export default [
     },
   },
 
+  // ---------- monthly targets ----------
+  {
+    method: 'GET', path: '/targets', perm: 'reports.view',
+    handler: (ctx) => {
+      const branchId = ctx.user.role === 'owner' && ctx.query.get('branch')
+        ? Number(ctx.query.get('branch')) : ctx.branchId;
+      const month = /^\d{4}-\d{2}$/.test(ctx.query.get('month') || '')
+        ? ctx.query.get('month') : targetsSvc.monthOf(localDate(new Date().toISOString(), ctx.tenant.timezone));
+      return {
+        html: targetsPage(ctx, {
+          branches: ctx.branches, branchId, month,
+          target: targetsSvc.get(ctx.db, ctx.tenant.id, branchId, month),
+          progress: targetsSvc.progress(ctx.db, ctx.tenant, branchId, month),
+        }),
+      };
+    },
+  },
+  {
+    method: 'POST', path: '/targets', perm: 'reports.view',
+    handler: (ctx) => {
+      const branchId = Number(ctx.body.branch_id) || ctx.branchId;
+      try {
+        targetsSvc.set(ctx.db, {
+          tenant: ctx.tenant, branchId, month: ctx.body.month,
+          salesCents: parseMoney(ctx.body.sales || '0'),
+          foodCostPct: ctx.body.food_cost_pct, labourPct: ctx.body.labour_pct,
+          userId: ctx.user.id,
+        });
+        return { redirect: `/targets?month=${ctx.body.month}&branch=${branchId}`, msg: 'الهدف اتحفظ' };
+      } catch (e) {
+        return { redirect: '/targets?type=err', msg: e.message };
+      }
+    },
+  },
+
+  // ---------- CSV import ----------
+  {
+    method: 'GET', path: '/import', perm: 'menu.manage',
+    handler: (ctx) => ({ html: importPage(ctx, { kind: ctx.query.get('kind') === 'stock' ? 'stock' : 'menu' }) }),
+  },
+  {
+    method: 'POST', path: '/import/preview', perm: 'menu.manage',
+    handler: (ctx) => {
+      const kind = ctx.body.kind === 'stock' ? 'stock' : 'menu';
+      const csv = String(ctx.body.csv || '');
+      const preview = csv.trim() ? importer.preview(ctx.db, ctx.tenant.id, kind, csv) : null;
+      return { html: importPage(ctx, { kind, preview, csv }) };
+    },
+  },
+  {
+    method: 'POST', path: '/import/commit', perm: 'menu.manage',
+    handler: (ctx) => {
+      const kind = ctx.body.kind === 'stock' ? 'stock' : 'menu';
+      try {
+        const res = importer.commit(ctx.db, {
+          tenant: ctx.tenant, branchId: ctx.branchId, kind, text: String(ctx.body.csv || ''),
+          updateExisting: ctx.body.update_existing === '1', userId: ctx.user.id,
+        });
+        return {
+          redirect: '/import',
+          msg: `created ${res.created}, updated ${res.updated}, skipped ${res.skipped}`,
+        };
+      } catch (e) {
+        return { redirect: `/import?type=err`, msg: e.message };
+      }
+    },
+  },
+
   // ---------- bookings & waitlist ----------
   {
     method: 'GET', path: '/reservations', perm: 'tables.manage',
@@ -629,6 +699,30 @@ export default [
         name: ctx.body.name, email: ctx.body.email, password: ctx.body.password, role: ctx.body.role,
       });
       return { redirect: '/users', msg: 'تمت إضافة المستخدم' };
+    },
+  },
+  {
+    method: 'POST', path: '/users/:id/rate', perm: 'users.manage',
+    handler: (ctx) => {
+      const cents = Math.max(0, Math.round(parseMoney(ctx.body.hourly_rate || '0')));
+      const from = isDate(ctx.body.effective_from)
+        ? ctx.body.effective_from
+        : localDate(new Date().toISOString(), ctx.tenant.timezone);
+      const userId = Number(ctx.params.id);
+      // the rate is effective-dated: history stays as it was, so last month's
+      // labour percentage does not move when a wage changes today
+      ctx.db.run(
+        `INSERT INTO user_rates (tenant_id, user_id, effective_from, rate_cents, created_at) VALUES (?,?,?,?,?)
+         ON CONFLICT (user_id, effective_from) DO UPDATE SET rate_cents = excluded.rate_cents`,
+        ctx.tenant.id, userId, from, cents, now(),
+      );
+      const today = localDate(new Date().toISOString(), ctx.tenant.timezone);
+      const current = ctx.db.get(
+        'SELECT rate_cents FROM user_rates WHERE user_id = ? AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1',
+        userId, today,
+      );
+      ctx.db.run('UPDATE users SET hourly_rate_cents = ? WHERE id = ? AND tenant_id = ?', current?.rate_cents ?? 0, userId, ctx.tenant.id);
+      return { redirect: '/users', msg: `أجر الساعة ${(cents / 100).toFixed(2)} من ${from}` };
     },
   },
   {

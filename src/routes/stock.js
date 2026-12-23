@@ -2,10 +2,12 @@ import { parseMoney, parseQty, localDate } from '../util.js';
 import * as catalog from '../services/catalog.js';
 import * as inventory from '../services/inventory.js';
 import * as purchasing from '../services/purchasing.js';
+import * as prices from '../services/prices.js';
 import {
   menuPage, menuItemPage, stockPage, movesPage, transferPage, countPage, wastePage,
   purchasesPage, purchaseNewPage, purchasePage, suppliersPage, supplierPage,
-  purchasePrintPage, countSheetPage, pricesPage,
+  purchasePrintPage, countSheetPage, pricesPage, priceHistoryPage,
+  countHistoryPage, countDetailPage,
 } from '../views/pages2.js';
 import { layout } from '../views/layout.js';
 
@@ -219,6 +221,22 @@ export default [
     },
   },
   {
+    method: 'GET', path: '/stock/prices', perm: 'stock.view',
+    handler: (ctx) => {
+      const onlyChanged = ctx.query.get('changed') === '1';
+      const itemId = Number(ctx.query.get('item')) || null;
+      const selected = itemId ? ctx.db.get('SELECT * FROM stock_items WHERE id = ? AND tenant_id = ?', itemId, ctx.tenant.id) : null;
+      return {
+        html: priceHistoryPage(ctx, {
+          rows: prices.itemPrices(ctx.db, ctx.tenant.id, { onlyChanged }),
+          onlyChanged,
+          selected,
+          history: selected ? prices.history(ctx.db, ctx.tenant.id, selected.id) : [],
+        }),
+      };
+    },
+  },
+  {
     method: 'GET', path: '/stock/count', perm: 'counts.manage',
     handler: (ctx) => {
       const whId = Number(ctx.query.get('wh') || ctx.db.get("SELECT id FROM warehouses WHERE tenant_id = ? ORDER BY id LIMIT 1", ctx.tenant.id)?.id);
@@ -253,10 +271,30 @@ export default [
         .filter(([k]) => k.startsWith('counted_'))
         .map(([k, v]) => ({ stockItemId: Number(k.slice('counted_'.length)), countedQty: v }))
         .filter((l) => l.countedQty !== '');
-      inventory.countStock(ctx.db, {
+      const id = inventory.countStock(ctx.db, {
         tenant: ctx.tenant, warehouseId: Number(ctx.body.warehouse_id), lines, note: ctx.body.note || '', userId: ctx.user.id,
       });
-      return { redirect: '/stock', msg: 'تم الجرد' };
+      return { redirect: `/stock/counts/${id}`, msg: 'تم الجرد' };
+    },
+  },
+  {
+    method: 'GET', path: '/stock/counts', perm: 'counts.manage',
+    handler: (ctx) => {
+      const counts = inventory.counts(ctx.db, ctx.tenant.id);
+      const totals = counts.reduce((a, c) => ({
+        net: a.net + c.variance_cents,
+        short: a.short + (c.variance_cents < 0 ? c.variance_cents : 0),
+        over: a.over + (c.variance_cents > 0 ? c.variance_cents : 0),
+      }), { net: 0, short: 0, over: 0 });
+      return { html: countHistoryPage(ctx, { counts, totals: { ...totals, short: -totals.short } }) };
+    },
+  },
+  {
+    method: 'GET', path: '/stock/counts/:id', perm: 'counts.manage',
+    handler: (ctx) => {
+      const detail = inventory.countDetail(ctx.db, ctx.tenant.id, Number(ctx.params.id));
+      if (!detail) return { html: 'not found', status: 404 };
+      return { html: countDetailPage(ctx, detail) };
     },
   },
   {

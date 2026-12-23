@@ -251,3 +251,103 @@ export function forecast(db, tenantId, { days = 28, horizon = 7 } = {}) {
   const totalExpected = out.reduce((a, r) => a + r.expected_sales, 0);
   return { days, horizon, history: rows, averages: [...averages.values()], projection: out, hourly, total_expected_cents: totalExpected };
 }
+
+// Labour cost from the time clock against an hourly rate per employee, set
+// against sales for the same days. This is the number an owner runs a
+// restaurant on: labour as a percentage of sales.
+export function labourCost(db, tenantId, from, to) {
+  // each shift is costed at the rate that was in force on the day it was worked,
+  // so raising a wage today never rewrites last month's labour percentage
+  const shifts = db.all(
+    `SELECT c.user_id, c.work_date,
+            (julianday(COALESCE(c.clock_out, datetime('now'))) - julianday(c.clock_in)) * 24 AS hours,
+            COALESCE((SELECT r.rate_cents FROM user_rates r
+                       WHERE r.user_id = c.user_id AND r.effective_from <= c.work_date
+                       ORDER BY r.effective_from DESC, r.id DESC LIMIT 1), u.hourly_rate_cents, 0) AS rate_cents
+       FROM staff_clock c JOIN users u ON u.id = c.user_id
+      WHERE c.tenant_id = ? AND c.work_date BETWEEN ? AND ?
+      ORDER BY c.user_id, c.work_date`,
+    tenantId, from, to,
+  );
+  const byUser = new Map();
+  for (const row of shifts) {
+    const entry = byUser.get(row.user_id) || { hours: 0, cost: 0, rate: 0 };
+    const hours = Number(row.hours || 0);
+    entry.hours += hours;
+    entry.cost += hours * row.rate_cents;
+    entry.rate = row.rate_cents;
+    byUser.set(row.user_id, entry);
+  }
+  const users = db.all("SELECT id, name, role, hourly_rate_cents FROM users WHERE tenant_id = ? AND role != 'customer'", tenantId);
+  const rows = users
+    .filter((u) => byUser.has(u.id))
+    .map((u) => ({
+      user_id: u.id, user_name: u.name, role: u.role, hourly_rate_cents: byUser.get(u.id).rate,
+      shifts: shifts.filter((s) => s.user_id === u.id).length, hours: byUser.get(u.id).hours,
+    }))
+    .sort((a, b) => a.user_name.localeCompare(b.user_name, 'ar'));
+  const people = rows.map((r) => {
+    const hours = Math.round(Number(r.hours || 0) * 100) / 100;
+    const cost = Math.round(byUser.get(r.user_id).cost);
+    return {
+      user_id: r.user_id, name: r.user_name, role: r.role,
+      hours, rate_cents: r.hourly_rate_cents,
+      cost_cents: cost,
+      missing_rate: !r.hourly_rate_cents,
+    };
+  });
+  const hours = Math.round(people.reduce((a, p) => a + p.hours, 0) * 100) / 100;
+  const cost = people.reduce((a, p) => a + p.cost_cents, 0);
+  const sales = db.get(
+    "SELECT COALESCE(SUM(total_cents),0) AS t FROM sales WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'",
+    tenantId, from, to,
+  ).t;
+  const salesExVat = db.get(
+    "SELECT COALESCE(SUM(subtotal_cents - discount_cents),0) AS t FROM sales WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'",
+    tenantId, from, to,
+  ).t;
+  return {
+    people, hours, cost_cents: cost,
+    sales_cents: sales,
+    labour_pct: sales ? Math.round((cost / sales) * 1000) / 10 : 0,
+    sales_per_hour_cents: hours ? Math.round(sales / hours) : 0,
+    hours_per_1000_cents: sales ? Math.round((hours / (sales / 100000)) * 10) / 10 : 0,
+    missing_rates: people.filter((p) => p.missing_rate).length,
+    sales_ex_vat_cents: salesExVat,
+  };
+}
+
+// The same thing per day, for a trend line.
+export function labourByDay(db, tenantId, from, to) {
+  const days = db.all(
+    `SELECT c.work_date AS day,
+            SUM((julianday(COALESCE(c.clock_out, datetime('now'))) - julianday(c.clock_in)) * 24) AS hours,
+            SUM((julianday(COALESCE(c.clock_out, datetime('now'))) - julianday(c.clock_in)) * 24
+                * COALESCE((SELECT r.rate_cents FROM user_rates r
+                             WHERE r.user_id = c.user_id AND r.effective_from <= c.work_date
+                             ORDER BY r.effective_from DESC, r.id DESC LIMIT 1), u.hourly_rate_cents, 0)) AS cost
+       FROM staff_clock c JOIN users u ON u.id = c.user_id
+      WHERE c.tenant_id = ? AND c.work_date BETWEEN ? AND ?
+      GROUP BY c.work_date ORDER BY c.work_date`,
+    tenantId, from, to,
+  );
+  const sales = db.all(
+    `SELECT business_date AS day, SUM(total_cents) AS sales FROM sales
+      WHERE tenant_id = ? AND business_date BETWEEN ? AND ? AND status = 'paid'
+      GROUP BY business_date`,
+    tenantId, from, to,
+  );
+  const salesMap = new Map(sales.map((s) => [s.day, s.sales]));
+  return days.map((d) => {
+    const cost = Math.round(d.cost || 0);
+    const daySales = salesMap.get(d.day) || 0;
+    return {
+      day: d.day,
+      hours: Math.round(Number(d.hours || 0) * 100) / 100,
+      cost_cents: cost,
+      sales_cents: daySales,
+      labour_pct: daySales ? Math.round((cost / daySales) * 1000) / 10 : 0,
+      sales_per_hour_cents: d.hours ? Math.round(daySales / d.hours) : 0,
+    };
+  });
+}

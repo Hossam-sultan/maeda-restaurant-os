@@ -1,5 +1,6 @@
 import { now, localDate, addDays } from '../util.js';
 import * as reports from './reports.js';
+import * as targetsSvc from './targets.js';
 import * as inventory from './inventory.js';
 import * as purchasing from './purchasing.js';
 import * as customersSvc from './customers.js';
@@ -187,6 +188,9 @@ export function analytics(db, tenant, { branchId = null, days = 30 } = {}) {
       serviceMinutes: avgServiceMinutes(db, tenant.id, today, today, branchId),
     },
     openOrders: open,
+    labour: reports.labourCost(db, tenant.id, from, today),
+    targets: targetsSvc.progress(db, tenant, branchId),
+    targetAlerts: targetsSvc.alerts(db, tenant, branchId),
     bookings: {
       today: db.get(
         `SELECT COUNT(*) AS n, COALESCE(SUM(party_size),0) AS guests FROM reservations

@@ -41,7 +41,9 @@ export function dashboardPage(ctx, a) {
   const tr = (ar, en) => t(lang, ar, en);
   const rangeLinks = [7, 30, 90].map((d) => `<a class="btn ${a.range.days === d ? '' : 'ghost'} sm" href="/?days=${d}">${d} ${tr('يوم', 'days')}</a>`).join(' ');
 
-  const alerts = a.alerts.length ? `<div class="alerts">${a.alerts.map((al) => `<div class="alert ${esc(al.level)}">${esc(al.text)}</div>`).join('')}</div>` : '';
+  const targetAlerts = (a.targetAlerts || []).map((al) => ({ level: al.kind, text: tr(al.ar, al.en) }));
+  const allAlerts = [...a.alerts, ...targetAlerts];
+  const alerts = allAlerts.length ? `<div class="alerts">${allAlerts.map((al) => `<div class="alert ${esc(al.level)}">${esc(al.text)}</div>`).join('')}</div>` : '';
 
   const kpis = `<div class="grid stats">
     ${stat(tr('مبيعات النهاردة', "Today's sales"), m(a.today.sales), `${a.today.orders} ${tr('طلب', 'orders')} · ${m(a.today.avgTicket)} ${tr('متوسط', 'avg')}`)}
@@ -49,6 +51,8 @@ export function dashboardPage(ctx, a) {
     ${stat(tr('طلبات الفترة', 'Orders'), String(a.period.orders), `${a.period.items} ${tr('صنف اتباع', 'items sold')}`)}
     ${stat(tr('الدرج المتوقع', 'Expected drawer'), a.shifts.expectedDrawer === null ? '—' : m(a.shifts.expectedDrawer), a.shifts.open ? tr('وردية مفتوحة', 'shift open') : tr('مفيش وردية', 'no shift'), a.shifts.expectedDrawer === null ? 'warn' : 'ok')}
     ${stat(tr('تكلفة الطعام', 'Food cost'), `${a.pnl.food_cost_pct}%`, m(a.pnl.cogs_cents), a.pnl.food_cost_pct > 35 ? 'bad' : 'ok')}
+    ${stat(tr('نسبة العمالة', 'Labour %'), `${a.labour.labour_pct}%`, `${m(a.labour.cost_cents)} · ${a.labour.hours} ${tr('ساعة', 'hours')}`, a.labour.labour_pct > 30 ? 'bad' : a.labour.labour_pct ? 'ok' : 'warn')}
+    ${stat(tr('مبيعات لكل ساعة عمل', 'Sales per labour hour'), a.labour.sales_per_hour_cents ? m(a.labour.sales_per_hour_cents) : '—', a.labour.missing_rates ? `${a.labour.missing_rates} ${tr('موظف من غير أجر/ساعة', 'staff with no hourly rate')}` : '', a.labour.missing_rates ? 'warn' : '')}
     ${stat(tr('صافي الربح', 'Net profit'), m(a.pnl.net_profit_cents), `${tr('إيراد بدون ضريبة', 'ex-VAT')} ${m(a.pnl.revenue_ex_vat_cents)}`, a.pnl.net_profit_cents >= 0 ? 'ok' : 'bad')}
     ${stat(tr('مستحق للموردين', 'Owed to suppliers'), m(a.suppliers.payables), `${tr('أكبر من ٩٠ يوم', 'over 90d')}: ${m(a.suppliers.aging.b90p)}`, a.suppliers.payables ? 'warn' : '')}
     ${stat(tr('مستحق من العملاء', 'Owed by customers'), m(a.customers.receivables), `${a.customers.top.length} ${tr('عميل', 'customers')}`)}

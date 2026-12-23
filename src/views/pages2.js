@@ -142,6 +142,7 @@ export function stockPage(ctx, { items, valuation, warehouses, branchId, low }) 
     <div class="actions no-print" style="margin-bottom:.8rem">
       <a class="btn" href="/stock/transfer">${t(lang, 'تحويل بين المخازن', 'Transfer')}</a>
       <a class="btn ghost" href="/stock/count">${t(lang, 'جرد', 'Stock count')}</a>
+      <a class="btn ghost" href="/stock/counts">${t(lang, 'تاريخ الجرد', 'Count history')}</a>
       <a class="btn ghost" href="/stock/waste">${t(lang, 'تسجيل هالك', 'Record waste')}</a>
       <a class="btn ghost" href="/stock/moves">${t(lang, 'كل الحركات', 'All movements')}</a>
     </div>
@@ -408,5 +409,105 @@ export function pricesPage(ctx, { categories, items, cat, lastChange = null }) {
       <button class="btn" style="margin-top:.6rem">${t(lang, 'احفظ الأسعار المعدّلة', 'Save the edited prices')}</button>
     </form>
     <p class="small muted">${t(lang, 'سيب السعر زي ما هو لو مش عايز تغيّره. الأصناف اللي عندها أحجام بتتغير من صفحة الصنف نفسه.', 'Leave a price as it is to keep it. Items with sizes are priced on the item page itself.')}</p>`)}
+  `);
+}
+
+export function priceHistoryPage(ctx, { rows, onlyChanged, selected = null, history = [] }) {
+  const lang = ctx.lang;
+  const table_rows = rows.map((r) => [
+    `<a href="/stock/prices?item=${r.id}">${esc(r.name)}</a>`,
+    `<span class="num">${money(r.last_cents)}</span>`,
+    r.previous_cents === null ? `<span class="muted small">—</span>` : `<span class="num">${money(r.previous_cents)}</span>`,
+    r.change_cents === 0 ? `<span class="muted small">${t(lang, 'ثابت', 'flat')}</span>`
+      : `<span class="num ${r.change_cents > 0 ? 'neg' : ''}">${r.change_cents > 0 ? '+' : ''}${r.change_pct}%</span>`,
+    esc(r.last_supplier || '—'),
+    r.cheapest_cents === null ? '—' : `${money(r.cheapest_cents)}<div class="small muted">${esc(r.cheapest_supplier)}</div>`,
+    `<span class="num">${money(r.average_cost_cents)}</span>`,
+    esc(r.last_at ? fmtDate(r.last_at) : '—'),
+  ]);
+  return layout(ctx, t(lang, 'تاريخ أسعار الموردين', 'Supplier price history'), `
+    <div class="actions no-print">
+      <a class="btn ghost sm" href="/stock/prices${onlyChanged ? '' : '?changed=1'}">${onlyChanged ? t(lang, 'اعرض الكل', 'Show all') : t(lang, 'اللي سعره اتغير بس', 'Only what changed')}</a>
+      <a class="btn ghost sm" href="/purchases">${t(lang, 'المشتريات', 'Purchases')}</a>
+    </div>
+    ${card(t(lang, 'آخر سعر دفعناه', 'What we last paid'), table(
+      [t(lang, 'الصنف', 'Item'), t(lang, 'آخر سعر', 'Last price'), t(lang, 'اللي قبله', 'Before'),
+        t(lang, 'التغيير', 'Change'), t(lang, 'المورد', 'Supplier'), t(lang, 'أرخص مورد', 'Cheapest'),
+        t(lang, 'متوسط التكلفة', 'Average cost'), t(lang, 'التاريخ', 'Date')],
+      table_rows, { empty: t(lang, 'مفيش مشتريات مستلمة لسه', 'No received purchases yet') },
+    ))}
+    ${selected ? card(`${t(lang, 'حركة السعر', 'Price history')} · ${esc(selected.name)}`, table(
+      [t(lang, 'التاريخ', 'Date'), t(lang, 'المورد', 'Supplier'), t(lang, 'سعر الوحدة', 'Unit price'), t(lang, 'الوحدة', 'Unit')],
+      history.map((h) => [esc(fmtDate(h.purchased_at)), esc(h.supplier_name || '—'), `<span class="num">${money(h.unit_cost_cents)}</span>`, esc(selected.unit)]),
+      { empty: t(lang, 'مفيش حركة', 'No history') },
+    )) : ''}
+  `);
+}
+
+// Every count we closed: when, by whom, in which store, how many lines came out
+// different, and what the difference was worth. A shortage is money; an owner
+// reads this page to see whether it is getting worse.
+export function countHistoryPage(ctx, { counts, totals }) {
+  const lang = ctx.lang;
+  const rows = counts.map((c) => [
+    `<a href="/stock/counts/${c.id}">${esc(fmtDateTime(c.created_at, ctx.tenant.timezone))}</a>`,
+    esc(c.warehouse || ''),
+    esc(c.branch || ''),
+    esc(c.user_name || t(lang, 'غير معروف', 'unknown')),
+    `<span class="num">${c.line_count}</span>`,
+    c.off_count ? `<span class="num">${c.off_count}</span>` : `<span class="muted small">${t(lang, 'مطابق', 'all matched')}</span>`,
+    c.variance_cents === 0 ? `<span class="muted small">—</span>`
+      : `<span class="num ${c.variance_cents < 0 ? 'neg' : ''}">${c.variance_cents > 0 ? '+' : ''}${money(c.variance_cents)}</span>`,
+    `<span class="num">${money(c.absolute_cents)}</span>`,
+    esc(c.note || ''),
+  ]);
+  return layout(ctx, t(lang, 'تاريخ الجرد', 'Stock count history'), `
+    <div class="grid stats">
+      ${stat(t(lang, 'جردات مسجلة', 'Counts recorded'), String(counts.length))}
+      ${stat(t(lang, 'صافي الفرق', 'Net difference'), money(totals.net), '', totals.net < 0 ? 'bad' : '')}
+      ${stat(t(lang, 'عجز', 'Short'), money(-totals.short), '', totals.short ? 'bad' : 'ok')}
+      ${stat(t(lang, 'زيادة', 'Over'), money(totals.over), '', totals.over ? 'warn' : '')}
+    </div>
+    <div class="actions no-print">
+      <a class="btn" href="/stock/count">${t(lang, 'جرد جديد', 'New count')}</a>
+      <a class="btn ghost" href="/stock">${t(lang, 'المخزون', 'Stock')}</a>
+    </div>
+    ${card(t(lang, 'الجردات', 'Counts'), table(
+      [t(lang, 'التاريخ', 'Date'), t(lang, 'المخزن', 'Warehouse'), t(lang, 'الفرع', 'Branch'),
+        t(lang, 'اللي عدّ', 'Counted by'), t(lang, 'أصناف', 'Lines'), t(lang, 'فروق', 'Off'),
+        t(lang, 'صافي الفرق', 'Net'), t(lang, 'قيمة الفرق', 'Difference at cost'), t(lang, 'ملاحظة', 'Note')],
+      rows, { empty: t(lang, 'مفيش جرد مسجل لسه', 'No counts recorded yet') },
+    ))}
+  `);
+}
+
+export function countDetailPage(ctx, { count, lines, totals }) {
+  const lang = ctx.lang;
+  const rows = lines.map((l) => [
+    esc(l.item_name || ''),
+    `<span class="num">${l.system_qty} ${esc(l.unit || '')}</span>`,
+    `<span class="num">${l.counted_qty} ${esc(l.unit || '')}</span>`,
+    l.diff_qty === 0 ? `<span class="muted small">—</span>`
+      : `<span class="num ${l.diff_qty < 0 ? 'neg' : ''}">${l.diff_qty > 0 ? '+' : ''}${l.diff_qty}</span>`,
+    `<span class="num">${money(l.unit_cost_cents)}</span>`,
+    l.diff_cents === 0 ? `<span class="muted small">—</span>`
+      : `<span class="num ${l.diff_cents < 0 ? 'neg' : ''}">${l.diff_cents > 0 ? '+' : ''}${money(l.diff_cents)}</span>`,
+  ]);
+  return layout(ctx, `${t(lang, 'جرد', 'Count')} #${count.id}`, `
+    <div class="grid stats">
+      ${stat(t(lang, 'عجز', 'Short'), money(-totals.short), '', totals.short ? 'bad' : 'ok')}
+      ${stat(t(lang, 'زيادة', 'Over'), money(totals.over), '', totals.over ? 'warn' : '')}
+      ${stat(t(lang, 'صافي الفرق', 'Net'), money(totals.net), '', totals.net < 0 ? 'bad' : '')}
+      ${stat(t(lang, 'أصناف متعددة', 'Lines counted'), String(lines.length))}
+    </div>
+    <div class="actions no-print">
+      <a class="btn ghost" href="/stock/counts">${t(lang, 'كل الجردات', 'All counts')}</a>
+      <a class="btn ghost" href="/stock/moves">${t(lang, 'حركة المخزون', 'Movements')}</a>
+    </div>
+    ${card(`${esc(count.warehouse || '')} · ${esc(fmtDateTime(count.created_at, ctx.tenant.timezone))} · ${esc(count.user_name || t(lang, 'غير معروف', 'unknown'))}${count.note ? ` · ${esc(count.note)}` : ''}`, table(
+      [t(lang, 'الصنف', 'Item'), t(lang, 'النظام', 'System'), t(lang, 'العدّ', 'Counted'),
+        t(lang, 'الفرق', 'Difference'), t(lang, 'تكلفة الوحدة', 'Unit cost'), t(lang, 'قيمة الفرق', 'At cost')],
+      rows, { empty: t(lang, 'مفيش أصناف', 'No lines') },
+    ))}
   `);
 }
