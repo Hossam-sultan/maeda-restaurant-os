@@ -10,7 +10,7 @@ import { makeVariants } from './services/catalog.js';
 import { issueCard } from './services/giftcards.js';
 import { addEntry as addRota, weekStart, weekDays } from './services/rota.js';
 import * as resv from './services/reservations.js';
-import { countStock } from './services/inventory.js';
+import { countStock, addMove } from './services/inventory.js';
 import * as targetsSvc from './services/targets.js';
 
 function rnd(seed) {
@@ -249,8 +249,18 @@ export function seed(db, { force = false } = {}) {
       'INSERT INTO branches (tenant_id, code, name, name_en, address, phone) VALUES (?,?,?,?,?,?)',
       tenantId, 'ZTN-N', 'زيتون — مدينة نصر', 'Zeitoun — Nasr City', '٥ شارع عباس العقاد، مدينة نصر، القاهرة', '01225757244',
     ).lastInsertRowid);
-    db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
-      tenantId, branch2, 'ZTN-N-MAIN', 'مخزن مدينة نصر', 'Nasr City store', 'main');
+    const wh2 = Number(db.run('INSERT INTO warehouses (tenant_id, branch_id, code, name, name_en, kind) VALUES (?,?,?,?,?,?)',
+      tenantId, branch2, 'ZTN-N-MAIN', 'مخزن مدينة نصر', 'Nasr City store', 'main').lastInsertRowid);
+    // opening stock for the second branch: a shop that sells has stock on the
+    // shelf, and a warehouse that starts empty goes negative on the first sale
+    for (const item of db.all('SELECT id, cost_cents, reorder_level FROM stock_items WHERE tenant_id = ? AND active = 1', tenantId)) {
+      const opening = Math.max(20, Number(item.reorder_level || 0) * 3);
+      addMove(db, {
+        tenantId, branchId: branch2, warehouseId: wh2, stockItemId: item.id,
+        qty: opening, kind: 'adjust', refType: 'opening', unitCostCents: item.cost_cents,
+        note: 'رصيد افتتاحي — فرع مدينة نصر', userId: users.store, tenant,
+      });
+    }
     const staff = [
       createUser(db, { tenantId, branchId: branch2, name: 'هالة — مديرة مدينة نصر', email: 'nasr.manager@zeitoun.local', password: 'manager1234', role: 'manager', phone: '01000000012' }),
       createUser(db, { tenantId, branchId: branch2, name: 'محمود — كاشير مدينة نصر', email: 'nasr.cashier@zeitoun.local', password: 'cashier1234', role: 'cashier', phone: '01000000013' }),
@@ -445,6 +455,57 @@ export function seed(db, { force = false } = {}) {
        VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id, branch_id, month) DO UPDATE SET sales_cents = excluded.sales_cents`,
       tenantId, branchId, month, 2000000, 33, 22, now(),
     );
+  }
+
+  // Nothing in the demo may show a negative balance: to anyone opening it, that
+  // reads as a bug and not as a lesson. Where the seeded trading went past what
+  // was on the shelf, the shelf gets a documented adjustment instead.
+  {
+    const negatives = db.all(
+      `SELECT sl.warehouse_id, sl.stock_item_id, sl.qty, w.branch_id, s.reorder_level
+         FROM stock_levels sl JOIN warehouses w ON w.id = sl.warehouse_id JOIN stock_items s ON s.id = sl.stock_item_id
+        WHERE w.tenant_id = ? AND sl.qty < 0`, tenantId,
+    );
+    for (const row of negatives) {
+      addMove(db, {
+        tenantId, branchId: row.branch_id, warehouseId: row.warehouse_id, stockItemId: row.stock_item_id,
+        qty: Math.abs(row.qty) + Math.max(10, Number(row.reorder_level || 0)), kind: 'adjust',
+        refType: 'opening', note: 'تسوية رصيد — بيانات تجريبية', userId: users.store, tenant,
+      });
+    }
+    // keep two items sitting exactly on their reorder level, so the low-stock
+    // alert and the "needs ordering" list still have something to show. The
+    // level is judged on the item's total across warehouses, which is what the
+    // dashboard reads.
+    const lowPair = db.all(
+      'SELECT id, reorder_level FROM stock_items WHERE tenant_id = ? AND active = 1 AND reorder_level > 0 ORDER BY id LIMIT 2',
+      tenantId,
+    );
+    for (const item of lowPair) {
+      const total = db.get(
+        `SELECT COALESCE(SUM(sl.qty),0) AS t FROM stock_levels sl JOIN warehouses w ON w.id = sl.warehouse_id
+          WHERE w.tenant_id = ? AND sl.stock_item_id = ?`, tenantId, item.id,
+      ).t;
+      let excess = total - Number(item.reorder_level);
+      if (excess <= 0) continue;
+      // take it off the fullest shelves first, and never past zero: a demo that
+      // shows a negative balance reads as a bug, not as a lesson
+      const shelves = db.all(
+        `SELECT sl.warehouse_id, sl.qty, w.branch_id FROM stock_levels sl JOIN warehouses w ON w.id = sl.warehouse_id
+          WHERE w.tenant_id = ? AND sl.stock_item_id = ? AND sl.qty > 0 ORDER BY sl.qty DESC`,
+        tenantId, item.id,
+      );
+      for (const shelf of shelves) {
+        if (excess <= 0) break;
+        const take = Math.min(shelf.qty, excess);
+        addMove(db, {
+          tenantId, branchId: shelf.branch_id, warehouseId: shelf.warehouse_id, stockItemId: item.id,
+          qty: -take, kind: 'adjust', refType: 'opening',
+          note: 'وصل حد إعادة الطلب', userId: users.store, tenant,
+        });
+        excess -= take;
+      }
+    }
   }
 
   return {

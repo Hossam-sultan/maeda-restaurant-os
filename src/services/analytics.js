@@ -104,7 +104,12 @@ export function analytics(db, tenant, { branchId = null, days = 30 } = {}) {
   const pnl = reports.pnl(db, tenant.id, from, today);
 
   const open = openOrdersAge(db, tenant.id, branchId);
-  const shift = branchId ? shiftsSvc.currentShift(db, branchId) : null;
+  // The owner's dashboard covers every branch, so "the" open shift is the newest
+  // one in the tenant. Looking only at a branch meant the drawer tile was always
+  // empty and the "no shift open" alert fired while a shift was running.
+  const shift = branchId
+    ? shiftsSvc.currentShift(db, branchId)
+    : db.get("SELECT * FROM shifts WHERE tenant_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", tenant.id);
   const shiftSummary = shift ? shiftsSvc.cashSummary(db, shift.id) : null;
   const lastClosed = db.get(
     `SELECT * FROM shifts WHERE tenant_id = ? AND status = 'closed'${branchId ? ' AND branch_id = ?' : ''} ORDER BY id DESC LIMIT 1`,
