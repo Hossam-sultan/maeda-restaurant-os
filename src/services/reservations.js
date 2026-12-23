@@ -1,7 +1,7 @@
 // Bookings and the door queue. A reservation holds a table for a window; the
 // waitlist is the walk-in queue with a quoted wait. Both are per branch and per
 // day, which is how a host stand actually works.
-import { now, localDate } from '../util.js';
+import { now, localDate, userError } from '../util.js';
 import { audit } from '../db.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -16,7 +16,7 @@ export const RES_STATUS = {
 
 function minutes(hhmm) {
   const m = TIME_RE.exec(String(hhmm || ''));
-  if (!m) throw new Error('الوقت لازم يكون بالشكل HH:MM');
+  if (!m) throw userError('الوقت لازم يكون بالشكل HH:MM', 'The time has to look like HH:MM');
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
@@ -62,19 +62,19 @@ function clash(db, tenantId, { tableId, date, time, excludeId = null }) {
 }
 
 export function create(db, { tenant, branchId, name, phone = '', partySize, date, time, tableId = null, note = '', userId = null }) {
-  if (!String(name || '').trim()) throw new Error('اكتب اسم الحجز');
+  if (!String(name || '').trim()) throw userError('اكتب اسم الحجز', 'Enter the booking name');
   const size = Number(partySize) || 0;
-  if (size < 1 || size > 60) throw new Error('عدد الأفراد لازم يكون بين ١ و ٦٠');
+  if (size < 1 || size > 60) throw userError('عدد الأفراد لازم يكون بين ١ و ٦٠', 'The party size has to be between 1 and 60');
   const day = dayFor(tenant, date);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('التاريخ مش صح');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw userError('التاريخ مش صح', 'That date is not valid');
   minutes(time);
   let table = tableId ? Number(tableId) : null;
   if (table) {
     const t = db.get('SELECT * FROM tables_ WHERE id = ? AND tenant_id = ?', table, tenant.id);
-    if (!t) throw new Error('الطاولة مش موجودة');
-    if (t.seats < size) throw new Error(`الطاولة ${t.code} بتاخد ${t.seats} أفراد بس`);
+    if (!t) throw userError('الطاولة مش موجودة', 'Table not found');
+    if (t.seats < size) throw userError(`الطاولة ${t.code} بتاخد ${t.seats} أفراد بس`, `Table ${t.code} seats only ${t.seats}`);
     const c = clash(db, tenant.id, { tableId: table, date: day, time });
-    if (c) throw new Error(`الطاولة ${t.code} محجوزة ${c.time} (${c.name}) — الفرق لازم يكون ${HOLD_MINUTES} دقيقة على الأقل`);
+    if (c) throw userError(`الطاولة ${t.code} محجوزة ${c.time} (${c.name}) — الفرق لازم يكون ${HOLD_MINUTES} دقيقة على الأقل`, `Table ${t.code} is booked at ${c.time} (${c.name}); leave at least ${HOLD_MINUTES} minutes between them`);
   } else {
     // no table picked: give them the smallest free table that fits
     const free = db.all(
@@ -95,9 +95,9 @@ export function create(db, { tenant, branchId, name, phone = '', partySize, date
 
 export function setStatus(db, { tenant, id, status, userId = null }) {
   const row = db.get('SELECT * FROM reservations WHERE id = ? AND tenant_id = ?', id, tenant.id);
-  if (!row) throw new Error('الحجز مش موجود');
-  if (!['booked', 'seated', 'cancelled', 'no_show'].includes(status)) throw new Error('حالة غير معروفة');
-  if (row.status === 'seated' && status === 'cancelled') throw new Error('الحجز قاعد بالفعل — اقفله من الفاتورة');
+  if (!row) throw userError('الحجز مش موجود', 'Booking not found');
+  if (!['booked', 'seated', 'cancelled', 'no_show'].includes(status)) throw userError('حالة غير معروفة', 'Unknown status');
+  if (row.status === 'seated' && status === 'cancelled') throw userError('الحجز قاعد بالفعل — اقفله من الفاتورة', 'The party is already seated; close it from the bill');
   db.run('UPDATE reservations SET status = ? WHERE id = ?', status, id);
   audit(db, { tenantId: tenant.id, userId, action: `reservation.${status}`, entity: 'reservation', entityId: Number(id) });
   return row;
@@ -105,12 +105,12 @@ export function setStatus(db, { tenant, id, status, userId = null }) {
 
 export function assignTable(db, { tenant, id, tableId, userId = null }) {
   const row = db.get('SELECT * FROM reservations WHERE id = ? AND tenant_id = ?', id, tenant.id);
-  if (!row) throw new Error('الحجز مش موجود');
+  if (!row) throw userError('الحجز مش موجود', 'Booking not found');
   const table = db.get('SELECT * FROM tables_ WHERE id = ? AND tenant_id = ?', Number(tableId), tenant.id);
-  if (!table) throw new Error('الطاولة مش موجودة');
-  if (table.seats < row.party_size) throw new Error(`الطاولة ${table.code} بتاخد ${table.seats} أفراد بس`);
+  if (!table) throw userError('الطاولة مش موجودة', 'Table not found');
+  if (table.seats < row.party_size) throw userError(`الطاولة ${table.code} بتاخد ${table.seats} أفراد بس`, `Table ${table.code} seats only ${table.seats}`);
   const c = clash(db, tenant.id, { tableId: table.id, date: row.date, time: row.time, excludeId: row.id });
-  if (c) throw new Error(`الطاولة ${table.code} محجوزة ${c.time} (${c.name})`);
+  if (c) throw userError(`الطاولة ${table.code} محجوزة ${c.time} (${c.name})`, `Table ${table.code} is booked at ${c.time} (${c.name})`);
   db.run('UPDATE reservations SET table_id = ? WHERE id = ?', table.id, id);
   audit(db, { tenantId: tenant.id, userId, action: 'reservation.assign', entity: 'reservation', entityId: Number(id), detail: table.code });
   return table;
@@ -118,7 +118,7 @@ export function assignTable(db, { tenant, id, tableId, userId = null }) {
 
 export function remove(db, { tenant, id, userId = null }) {
   const row = db.get('SELECT * FROM reservations WHERE id = ? AND tenant_id = ?', id, tenant.id);
-  if (!row) throw new Error('الحجز مش موجود');
+  if (!row) throw userError('الحجز مش موجود', 'Booking not found');
   db.run('DELETE FROM reservations WHERE id = ?', id);
   audit(db, { tenantId: tenant.id, userId, action: 'reservation.delete', entity: 'reservation', entityId: Number(id) });
   return row;
@@ -136,9 +136,9 @@ export function waitlist(db, tenantId, branchId) {
 }
 
 export function addToWaitlist(db, { tenant, branchId, name, phone = '', partySize, quotedMinutes = 20, note = '', userId = null }) {
-  if (!String(name || '').trim()) throw new Error('اكتب اسم العميل');
+  if (!String(name || '').trim()) throw userError('اكتب اسم العميل', 'Enter the customer name');
   const size = Number(partySize) || 0;
-  if (size < 1 || size > 60) throw new Error('عدد الأفراد لازم يكون بين ١ و ٦٠');
+  if (size < 1 || size > 60) throw userError('عدد الأفراد لازم يكون بين ١ و ٦٠', 'The party size has to be between 1 and 60');
   const r = db.run(
     `INSERT INTO waitlist (tenant_id, branch_id, name, phone, party_size, quoted_minutes, status, note, created_at, created_by)
      VALUES (?,?,?,?,?,?,?,?,?,?)`,
@@ -150,9 +150,9 @@ export function addToWaitlist(db, { tenant, branchId, name, phone = '', partySiz
 }
 
 export function waitlistStatus(db, { tenant, id, status, userId = null }) {
-  if (!['waiting', 'seated', 'left'].includes(status)) throw new Error('حالة غير معروفة');
+  if (!['waiting', 'seated', 'left'].includes(status)) throw userError('حالة غير معروفة', 'Unknown status');
   const row = db.get('SELECT * FROM waitlist WHERE id = ? AND tenant_id = ?', id, tenant.id);
-  if (!row) throw new Error('الطلب مش موجود');
+  if (!row) throw userError('الطلب مش موجود', 'Order not found');
   db.run('UPDATE waitlist SET status = ?, seated_at = ? WHERE id = ?', status, status === 'seated' ? now() : null, id);
   audit(db, { tenantId: tenant.id, userId, action: `waitlist.${status}`, entity: 'waitlist', entityId: Number(id) });
   return row;

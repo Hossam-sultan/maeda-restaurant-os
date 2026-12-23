@@ -1,4 +1,4 @@
-import { now, localDate, parseQty } from '../util.js';
+import { now, localDate, parseQty, userError } from '../util.js';
 import { audit, nextNumber, branchWarehouse } from '../db.js';
 import { addMove, itemStock } from './inventory.js';
 import { recordPurchase } from './prices.js';
@@ -128,7 +128,7 @@ export function receivePurchase(db, { tenant, purchaseId, userId = null, warehou
 export function cancelPurchase(db, { tenant, purchaseId, userId = null }) {
   const p = db.get('SELECT * FROM purchases WHERE id = ? AND tenant_id = ?', purchaseId, tenant.id);
   if (!p) throw new Error('purchase not found');
-  if (p.status === 'received') throw new Error('لا يمكن إلغاء أمر تم استلامه');
+  if (p.status === 'received') throw userError('لا يمكن إلغاء أمر تم استلامه', 'A received purchase order cannot be cancelled');
   db.run("UPDATE purchases SET status='canceled' WHERE id=?", purchaseId);
   audit(db, { tenantId: tenant.id, userId, action: 'purchase.cancel', entity: 'purchase', entityId: purchaseId });
   return true;
@@ -180,7 +180,8 @@ export function payablesAging(db, tenantId, asOf = localDate(now())) {
       opening -= take;
       paid -= take;
       if (opening > 0) {
-        out.push({ supplier_id: supplierId, supplier_name: sup.name, number: 'رصيد افتتاحي', date: null, b0_30: opening, b31_60: 0, b61_90: 0, b90p: 0, total: opening });
+        // i18n-exempt: a label stored on the opening-balance row of a supplier statement
+    out.push({ supplier_id: supplierId, supplier_name: sup.name, number: 'رصيد افتتاحي', date: null, b0_30: opening, b31_60: 0, b61_90: 0, b90p: 0, total: opening });
       }
     }
     for (const p of list) {

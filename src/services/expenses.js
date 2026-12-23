@@ -1,4 +1,4 @@
-import { now, localDate } from '../util.js';
+import { now, localDate, userError } from '../util.js';
 import { audit } from '../db.js';
 import { currentShift } from './shifts.js';
 
@@ -21,8 +21,8 @@ export function categoryLabel(key, lang = 'ar') {
 
 export function createExpense(db, { tenant, branchId, category, description = '', amountCents, method = 'cash', supplierId = null, userId = null }) {
   const amount = Math.round(Number(amountCents));
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error('المبلغ لازم يكون أكبر من صفر');
-  if (!EXPENSE_CATEGORIES.some((c) => c.key === category)) throw new Error('نوع مصروف غير معروف');
+  if (!Number.isFinite(amount) || amount <= 0) throw userError('المبلغ لازم يكون أكبر من صفر', 'The amount has to be more than zero');
+  if (!EXPENSE_CATEGORIES.some((c) => c.key === category)) throw userError('نوع مصروف غير معروف', 'Unknown expense category');
   const ts = now();
   const shift = method === 'cash' ? currentShift(db, branchId) : null;
   const r = db.run(

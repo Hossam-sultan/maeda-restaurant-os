@@ -1,4 +1,4 @@
-import { parseMoney, parseQty, localDate, flash } from '../util.js';
+import { parseMoney, parseQty, localDate, flash, errorText } from '../util.js';
 import * as catalog from '../services/catalog.js';
 import * as inventory from '../services/inventory.js';
 import * as purchasing from '../services/purchasing.js';
@@ -59,7 +59,7 @@ export default [
         });
         return { redirect: '/menu/prices', msg: changes.length ? flash(`اتغيّر سعر ${changes.length} صنف`, `Prices changed for ${changes.length} item(s)`) : flash('مفيش تغيير', 'Nothing changed') };
       } catch (e) {
-        return { redirect: '/menu/prices?type=err', msg: e.message };
+        return { redirect: '/menu/prices?type=err', msg: errorText(e, ctx.lang) };
       }
     },
   },

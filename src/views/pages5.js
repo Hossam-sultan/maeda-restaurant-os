@@ -278,7 +278,7 @@ export function rotaPage(ctx, { start, days, people, grid, coverage, planned, pr
       </form>
     </div>
 
-    ${issues.length ? `<div class="alerts">${issues.map((c) => `<div class="alert warn">${esc(dayLabel(c.date, lang).name)} ${esc(c.date)}: ${esc(c.issues.join(' · '))}</div>`).join('')}</div>` : `<div class="alerts"><div class="alert ok">${t(lang, 'كل الأيام مغطاة: كاشير ومدير ومطبخ في كل يوم.', 'Every day is covered: a cashier, a manager and kitchen staff.')}</div></div>`}
+    ${issues.length ? `<div class="alerts">${issues.map((c) => `<div class="alert warn">${esc(dayLabel(c.date, lang).name)} ${esc(c.date)}: ${esc(c.issues.map((i) => (lang === 'en' ? i.en : i.ar)).join(' · '))}</div>`).join('')}</div>` : `<div class="alerts"><div class="alert ok">${t(lang, 'كل الأيام مغطاة: كاشير ومدير ومطبخ في كل يوم.', 'Every day is covered: a cashier, a manager and kitchen staff.')}</div></div>`}
 
     <div class="grid stats">
       ${stat(t(lang, 'ساعات مجدولة', 'Planned hours'), totalPlanned.toFixed(1))}

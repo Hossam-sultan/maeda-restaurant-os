@@ -137,6 +137,7 @@ export function createApp({ db, log = true } = {}) {
         sendHtml(res, `<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8">
           <title>Maeda</title>
           <body style="font-family:system-ui;max-width:34rem;margin:4rem auto;line-height:1.7;padding:0 1rem">
+          <!-- i18n-exempt: a standalone bilingual page shown before setup, both languages on the page -->
           <h1>مائدة — لسه ما اتنصّبتش</h1>
           <p>قاعدة البيانات فاضية. شغّل <code>start.cmd</code> على ويندوز، أو
           <code>node scripts/setup.js</code> من سطر الأوامر، وبعدها افتح الصفحة تاني.</p>
@@ -255,7 +256,10 @@ export function createApp({ db, log = true } = {}) {
       if (out.html) { sendHtml(res, out.html, out.status || 200, rh); return; }
       sendHtml(res, 'ok');
     } catch (err) {
-      const msg = err?.message || String(err);
+      // A user-facing error carries both languages; show the interface one.
+      const msg = err && err.userFacing
+        ? (lang === 'en' ? err.en : err.ar)
+        : (err?.message || String(err));
       if (log) console.error(`[${req.method} ${url.pathname}]`, msg);
       const wantsHtml = !url.pathname.startsWith('/api');
       if (!wantsHtml) { sendJson(res, { error: msg }, 400); return; }

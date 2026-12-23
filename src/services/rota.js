@@ -1,11 +1,11 @@
-import { now, addDays } from '../util.js';
+import { now, addDays, userError } from '../util.js';
 import { audit } from '../db.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function minutes(hhmm) {
   const m = TIME_RE.exec(String(hhmm || ''));
-  if (!m) throw new Error('الوقت لازم يكون بالشكل HH:MM');
+  if (!m) throw userError('الوقت لازم يكون بالشكل HH:MM', 'The time has to look like HH:MM');
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
@@ -48,14 +48,14 @@ function overlaps(db, tenantId, { userId, workDate, start, end, excludeId = null
 
 export function addEntry(db, { tenant, branchId, userId, workDate, start, end, role = '', note = '' }) {
   const uidNum = Number(userId);
-  if (!uidNum) throw new Error('اختار الموظف');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(workDate || ''))) throw new Error('التاريخ مش صح');
-  if (minutes(end) <= minutes(start)) throw new Error('وقت النهاية لازم يكون بعد البداية');
-  if (durationHours(start, end) > 16) throw new Error('الوردية أطول من ١٦ ساعة');
+  if (!uidNum) throw userError('اختار الموظف', 'Choose the employee');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(workDate || ''))) throw userError('التاريخ مش صح', 'That date is not valid');
+  if (minutes(end) <= minutes(start)) throw userError('وقت النهاية لازم يكون بعد البداية', 'The end time has to be after the start');
+  if (durationHours(start, end) > 16) throw userError('الوردية أطول من ١٦ ساعة', 'A shift longer than 16 hours is not allowed');
   const clash = overlaps(db, tenant.id, { userId: uidNum, workDate, start, end });
-  if (clash) throw new Error(`الموظف عنده وردية تانية في نفس الوقت (${clash.start_time}–${clash.end_time})`);
+  if (clash) throw userError(`الموظف عنده وردية تانية في نفس الوقت (${clash.start_time}–${clash.end_time})`, `This employee already has a shift at that time (${clash.start_time}–${clash.end_time})`);
   const user = db.get('SELECT id, role, branch_id FROM users WHERE id = ? AND tenant_id = ?', uidNum, tenant.id);
-  if (!user) throw new Error('الموظف مش موجود');
+  if (!user) throw userError('الموظف مش موجود', 'Employee not found');
   const r = db.run(
     `INSERT INTO rota_shifts (tenant_id, branch_id, user_id, work_date, start_time, end_time, role, note, created_at)
      VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -68,7 +68,7 @@ export function addEntry(db, { tenant, branchId, userId, workDate, start, end, r
 
 export function deleteEntry(db, { tenant, id }) {
   const row = db.get('SELECT * FROM rota_shifts WHERE id = ? AND tenant_id = ?', id, tenant.id);
-  if (!row) throw new Error('الوردية مش موجودة');
+  if (!row) throw userError('الوردية مش موجودة', 'Shift not found');
   db.run('DELETE FROM rota_shifts WHERE id = ?', id);
   audit(db, { tenantId: tenant.id, userId: null, action: 'rota.delete', entity: 'rota_shift', entityId: Number(id) });
   return row;
@@ -113,11 +113,11 @@ export function coverage(db, tenant, days, entries) {
     const hours = list.reduce((a, e) => a + durationHours(e.start_time, e.end_time), 0);
     const people = new Set(list.map((e) => e.user_id)).size;
     const issues = [];
-    if (!list.length) issues.push('مفيش حد مجدول');
+    if (!list.length) issues.push({ ar: 'مفيش حد مجدول', en: 'nobody scheduled' });
     else {
-      if (!roles.some((r) => r === 'cashier' || r === 'manager' || r === 'owner')) issues.push('مفيش كاشير');
-      if (!roles.some((r) => r === 'manager' || r === 'owner')) issues.push('مفيش مدير');
-      if (!roles.some((r) => r === 'kitchen')) issues.push('مفيش مطبخ');
+      if (!roles.some((r) => r === 'cashier' || r === 'manager' || r === 'owner')) issues.push({ ar: 'مفيش كاشير', en: 'no cashier' });
+      if (!roles.some((r) => r === 'manager' || r === 'owner')) issues.push({ ar: 'مفيش مدير', en: 'no manager' });
+      if (!roles.some((r) => r === 'kitchen')) issues.push({ ar: 'مفيش مطبخ', en: 'no kitchen staff' });
     }
     return { date, people, hours: Math.round(hours * 100) / 100, issues, entries: list };
   });

@@ -1,4 +1,4 @@
-import { now, localDate, parseMoney } from '../util.js';
+import { now, localDate, parseMoney, userError } from '../util.js';
 import { audit } from '../db.js';
 
 export function currentShift(db, branchId) {
@@ -7,7 +7,7 @@ export function currentShift(db, branchId) {
 
 export function openShift(db, { tenant, branchId, userId = null, openingFloatCents = 0 }) {
   const existing = currentShift(db, branchId);
-  if (existing) throw new Error('فيه وردية مفتوحة بالفعل');
+  if (existing) throw userError('فيه وردية مفتوحة بالفعل', 'A shift is already open');
   const ts = now();
   const r = db.run(
     'INSERT INTO shifts (tenant_id, branch_id, opened_by, opened_at, opening_float_cents, status) VALUES (?,?,?,?,?,?)',

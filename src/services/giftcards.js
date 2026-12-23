@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { now } from '../util.js';
+import { now, userError } from '../util.js';
 import { audit } from '../db.js';
 
 function newCode() {
@@ -11,7 +11,7 @@ function newCode() {
 
 export function issueCard(db, { tenant, amountCents, customerId = null, note = '', userId = null, expiresAt = null }) {
   const amount = Math.round(Number(amountCents));
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error('قيمة الكارت لازم تكون أكبر من صفر');
+  if (!Number.isFinite(amount) || amount <= 0) throw userError('قيمة الكارت لازم تكون أكبر من صفر', 'The card value has to be more than zero');
   let code = newCode();
   while (db.get('SELECT id FROM gift_cards WHERE code = ?', code)) code = newCode();
   const r = db.run(
@@ -36,11 +36,11 @@ export function cards(db, tenantId) {
 /** Takes money off a card. Returns the amount actually taken. */
 export function redeem(db, { tenantId, code, amountCents }) {
   const card = findCard(db, tenantId, code);
-  if (!card) throw new Error('كارت الهدية مش موجود');
-  if (!card.active) throw new Error('الكارت موقوف');
-  if (card.expires_at && new Date(card.expires_at) < new Date()) throw new Error('الكارت منتهي');
+  if (!card) throw userError('كارت الهدية مش موجود', 'Gift card not found');
+  if (!card.active) throw userError('الكارت موقوف', 'The card is stopped');
+  if (card.expires_at && new Date(card.expires_at) < new Date()) throw userError('الكارت منتهي', 'The card has expired');
   const take = Math.min(Math.round(Number(amountCents) || 0), card.balance_cents);
-  if (take <= 0) throw new Error('رصيد الكارت صفر');
+  if (take <= 0) throw userError('رصيد الكارت صفر', 'The card has no balance');
   db.run('UPDATE gift_cards SET balance_cents = balance_cents - ? WHERE id = ?', take, card.id);
   return take;
 }
@@ -52,9 +52,9 @@ export function cardBalance(db, tenantId, code) {
 
 export function topUp(db, { tenantId, cardId, amountCents, userId = null }) {
   const amount = Math.round(Number(amountCents));
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error('مبلغ الشحن لازم يكون أكبر من صفر');
+  if (!Number.isFinite(amount) || amount <= 0) throw userError('مبلغ الشحن لازم يكون أكبر من صفر', 'The top-up has to be more than zero');
   const card = db.get('SELECT * FROM gift_cards WHERE id = ? AND tenant_id = ?', cardId, tenantId);
-  if (!card) throw new Error('كارت الهدية مش موجود');
+  if (!card) throw userError('كارت الهدية مش موجود', 'Gift card not found');
   db.run('UPDATE gift_cards SET balance_cents = balance_cents + ?, initial_cents = initial_cents + ?, active = 1 WHERE id = ?', amount, amount, cardId);
   audit(db, { tenantId, userId, action: 'giftcard.topup', entity: 'gift_card', entityId: cardId, detail: String(amount) });
   return db.get('SELECT balance_cents FROM gift_cards WHERE id = ?', cardId).balance_cents;

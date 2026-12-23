@@ -1,4 +1,4 @@
-import { now, localDate } from '../util.js';
+import { now, localDate, userError } from '../util.js';
 
 export function openEntry(db, userId) {
   return db.get('SELECT * FROM staff_clock WHERE user_id = ? AND clock_out IS NULL ORDER BY id DESC LIMIT 1', userId);
@@ -15,7 +15,7 @@ export function clockIn(db, { tenant, branchId, userId, note = '' }) {
 
 export function clockOut(db, { userId }) {
   const open = openEntry(db, userId);
-  if (!open) throw new Error('مفيش تسجيل حضور مفتوح');
+  if (!open) throw userError('مفيش تسجيل حضور مفتوح', 'There is no open clock-in');
   db.run('UPDATE staff_clock SET clock_out = ? WHERE id = ?', now(), open.id);
   return open.id;
 }

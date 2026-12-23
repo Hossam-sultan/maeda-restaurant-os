@@ -57,6 +57,25 @@ export function fmtDateTime(iso, tz = DEFAULT_TZ) {
   return `\u2066${text}\u2069`;
 }
 
+/**
+ * An error a person will read. It carries both languages so the error handler
+ * can show the one that matches the interface, and keeps the Arabic as
+ * `message` for the log.
+ */
+export function userError(ar, en) {
+  const err = new Error(ar);
+  err.ar = ar;
+  err.en = en;
+  err.userFacing = true;
+  return err;
+}
+
+/** The text of a caught error, in the interface language. */
+export function errorText(err, lang) {
+  if (err && err.userFacing) return lang === 'en' ? err.en : err.ar;
+  return err?.message || String(err);
+}
+
 /** A message that follows the interface language: flash('عربي', 'English'). */
 export function flash(ar, en) {
   return { ar, en };
@@ -70,6 +89,7 @@ export function money(cents, currency = 'EGP') {
 }
 
 export function moneyC(cents) {
+  // i18n-exempt: the currency mark printed after an amount
   return `${money(cents)} ${'ج.م'}`;
 }
 

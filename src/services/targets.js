@@ -1,7 +1,7 @@
 // Monthly targets per branch and the progress against them. A target the owner
 // sets once and never sees again is useless, so the dashboard reads these and
 // says out loud when a line is crossed.
-import { now, localDate, addDays } from '../util.js';
+import { now, localDate, addDays, userError } from '../util.js';
 import { audit } from '../db.js';
 import * as reports from './reports.js';
 
@@ -24,7 +24,7 @@ export function get(db, tenantId, branchId, month) {
 }
 
 export function set(db, { tenant, branchId, month, salesCents = 0, foodCostPct = 0, labourPct = 0, userId = null }) {
-  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) throw new Error('الشهر لازم يكون بالشكل YYYY-MM');
+  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) throw userError('الشهر لازم يكون بالشكل YYYY-MM', 'The month has to look like YYYY-MM');
   const sales = Math.max(0, Math.round(Number(salesCents) || 0));
   const food = Math.max(0, Math.min(100, Number(foodCostPct) || 0));
   const labour = Math.max(0, Math.min(100, Number(labourPct) || 0));

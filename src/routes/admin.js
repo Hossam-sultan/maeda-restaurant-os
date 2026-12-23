@@ -1,4 +1,4 @@
-import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate, now, flash } from '../util.js';
+import { parseMoney, parseQty, localDate, addDays, toCsv, money, isDate, now, flash, errorText } from '../util.js';
 import { createUser, setRole, ROLES, can } from '../auth.js';
 import * as customersSvc from '../services/customers.js';
 import * as expensesSvc from '../services/expenses.js';
@@ -485,7 +485,7 @@ export default [
         });
         return { redirect: `/targets?month=${ctx.body.month}&branch=${branchId}`, msg: flash('الهدف اتحفظ', 'Target saved') };
       } catch (e) {
-        return { redirect: '/targets?type=err', msg: e.message };
+        return { redirect: '/targets?type=err', msg: errorText(e, ctx.lang) };
       }
     },
   },
@@ -518,7 +518,7 @@ export default [
           msg: `created ${res.created}, updated ${res.updated}, skipped ${res.skipped}`,
         };
       } catch (e) {
-        return { redirect: `/import?type=err`, msg: e.message };
+        return { redirect: `/import?type=err`, msg: errorText(e, ctx.lang) };
       }
     },
   },
@@ -554,7 +554,7 @@ export default [
         });
         return { redirect: `/reservations?date=${date}`, msg: flash('الحجز اتسجل', 'Booking saved') };
       } catch (e) {
-        return { redirect: `/reservations?date=${date}&type=err`, msg: e.message };
+        return { redirect: `/reservations?date=${date}&type=err`, msg: errorText(e, ctx.lang) };
       }
     },
   },
@@ -583,7 +583,7 @@ export default [
         });
         return { redirect: '/reservations', msg: flash('اتضاف لقائمة الانتظار', 'Added to the waitlist') };
       } catch (e) {
-        return { redirect: '/reservations?type=err', msg: e.message };
+        return { redirect: '/reservations?type=err', msg: errorText(e, ctx.lang) };
       }
     },
   },
@@ -626,7 +626,7 @@ export default [
         });
         return { redirect: `/rota?start=${start}`, msg: flash('الوردية اتضافت', 'Shift added') };
       } catch (e) {
-        return { redirect: `/rota?start=${start}&type=err`, msg: e.message };
+        return { redirect: `/rota?start=${start}&type=err`, msg: errorText(e, ctx.lang) };
       }
     },
   },
@@ -674,7 +674,7 @@ export default [
       const params = {};
       for (const p of entry.params || []) params[p.name] = ctx.query.get(`p_${p.name}`) ?? p.default ?? '';
       let result = null; let error = '';
-      try { result = runEntry(ctx.db, entry, params); } catch (e) { error = e.message; }
+      try { result = runEntry(ctx.db, entry, params); } catch (e) { error = errorText(e, ctx.lang); }
       return { html: libraryEntryPage(ctx, { entry, result, error, params }) };
     },
   },

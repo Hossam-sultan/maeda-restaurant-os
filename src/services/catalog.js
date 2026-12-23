@@ -1,4 +1,4 @@
-import { now, parseQty, parseMoney } from '../util.js';
+import { now, parseQty, parseMoney, userError } from '../util.js';
 import { audit } from '../db.js';
 
 export function listCategories(db, tenantId, activeOnly = false) {
@@ -162,12 +162,12 @@ function allOptionItems(db, menuItemId) {
 // written to the audit log with the old and the new price.
 export function repriceCategory(db, { tenantId, categoryId, percent, userId = null, roundTo = 100 }) {
   const pct = Number(percent);
-  if (!Number.isFinite(pct) || pct === 0 || pct < -90 || pct > 300) throw new Error('النسبة لازم تكون بين -٩٠ و ٣٠٠ ومش صفر');
+  if (!Number.isFinite(pct) || pct === 0 || pct < -90 || pct > 300) throw userError('النسبة لازم تكون بين -٩٠ و ٣٠٠ ومش صفر', 'The percentage has to be between -90 and 300, and not zero');
   const items = db.all(
     'SELECT id, name, price_cents FROM menu_items WHERE tenant_id = ? AND category_id = ? AND active = 1 AND variant_of IS NULL',
     tenantId, Number(categoryId),
   );
-  if (!items.length) throw new Error('مفيش أصناف في التصنيف ده');
+  if (!items.length) throw userError('مفيش أصناف في التصنيف ده', 'There are no items in this category');
   const round = Math.max(1, Number(roundTo) || 100);
   const changes = [];
   return db.tx(() => {
@@ -253,8 +253,8 @@ export function validateOptions(db, menuItemId, chosen = []) {
   const walk = (list) => {
     for (const g of list) {
       const picked = g.items.filter((i) => ids.includes(i.id));
-      if (picked.length < (g.min_select || 0)) throw new Error(`اختار ${g.min_select} من "${g.name}"`);
-      if (picked.length > (g.max_select || 1)) throw new Error(`أقصى عدد من "${g.name}" هو ${g.max_select}`);
+      if (picked.length < (g.min_select || 0)) throw userError(`اختار ${g.min_select} من "${g.name}"`, `Choose ${g.min_select} from "${g.name}"`);
+      if (picked.length > (g.max_select || 1)) throw userError(`أقصى عدد من "${g.name}" هو ${g.max_select}`, `At most ${g.max_select} from "${g.name}"`);
       for (const p of picked) {
         out.push({ optionItemId: p.id, name: p.name, priceCents: p.price_cents, qty: 1 });
         if (p.children?.length) walk(p.children);
@@ -263,7 +263,7 @@ export function validateOptions(db, menuItemId, chosen = []) {
       const chosenParents = g.items.filter((i) => i.children?.length && !ids.includes(i.id));
       for (const parent of chosenParents) {
         for (const child of parent.children) {
-          if (child.items.some((i) => ids.includes(i.id))) throw new Error(`"${child.name}" بيتظبط بعد ما تختار "${parent.name}"`);
+          if (child.items.some((i) => ids.includes(i.id))) throw userError(`"${child.name}" بيتظبط بعد ما تختار "${parent.name}"`, `"${child.name}" is set after you choose "${parent.name}"`);
         }
       }
     }
@@ -287,7 +287,7 @@ export function makeVariants(db, tenantId, menuItemId, groupId) {
   const group = db.get('SELECT * FROM menu_option_groups WHERE id = ? AND menu_item_id = ?', groupId, menuItemId);
   if (!group) throw new Error('option group not found');
   const options = db.all('SELECT * FROM menu_option_items WHERE group_id = ? ORDER BY sort, id', groupId);
-  if (!options.length) throw new Error('المجموعة ملهاش اختيارات');
+  if (!options.length) throw userError('المجموعة ملهاش اختيارات', 'This group has no options');
   const recipe = db.all('SELECT * FROM recipe_lines WHERE menu_item_id = ?', menuItemId);
   return db.tx(() => {
     const created = [];

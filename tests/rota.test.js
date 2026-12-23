@@ -51,8 +51,11 @@ test('coverage flags a day with nobody scheduled', () => {
   const cov = rota.coverage(db, tenant, days, entries);
   const scheduled = cov.find((c) => c.date === day);
   assert.equal(scheduled.entries.length, 1);
-  assert.ok(scheduled.issues.includes('مفيش مدير'));
-  assert.ok(scheduled.issues.includes('مفيش مطبخ'));
+  const issueText = (code) => scheduled.issues.map((i) => i[code]);
+  assert.ok(issueText('ar').includes('مفيش مدير'));
+  assert.ok(issueText('ar').includes('مفيش مطبخ'));
+  assert.ok(issueText('en').includes('no manager'));
+  assert.ok(issueText('en').includes('no kitchen staff'));
   assert.equal(cov.filter((c) => c.entries.length === 0).length, 6);
 });
 

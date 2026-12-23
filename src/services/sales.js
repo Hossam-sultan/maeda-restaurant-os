@@ -1,4 +1,4 @@
-import { now, localDate, parseQty } from '../util.js';
+import { now, localDate, parseQty, userError } from '../util.js';
 import { audit, nextNumber, branchWarehouse } from '../db.js';
 import { addMove } from './inventory.js';
 import { itemCostCents, validateOptions } from './catalog.js';
@@ -202,13 +202,13 @@ export function checkout(db, { tenant, saleId, payments = [], userId = null, cus
   // validate gift cards before the totals check so the cashier gets the real reason
   for (const p of reqPayments.filter((x) => x.method === 'gift')) {
     const card = db.get('SELECT * FROM gift_cards WHERE tenant_id = ? AND upper(code) = upper(?)', tenant.id, String(p.reference || '').trim());
-    if (!card) throw new Error('كارت الهدية مش موجود');
-    if (!card.active) throw new Error('الكارت موقوف');
-    if (card.balance_cents < Math.round(Number(p.amountCents))) throw new Error('رصيد الكارت أقل من المبلغ');
+    if (!card) throw userError('كارت الهدية مش موجود', 'Gift card not found');
+    if (!card.active) throw userError('الكارت موقوف', 'The card is stopped');
+    if (card.balance_cents < Math.round(Number(p.amountCents))) throw userError('رصيد الكارت أقل من المبلغ', 'The card balance is less than the amount');
   }
   const requested = reqPayments.reduce((a, p) => a + Math.round(Number(p.amountCents)), 0);
-  if (requested < total) throw new Error('الدفع أقل من الإجمالي');
-  if (reqPayments.some((p) => p.method === 'credit') && !custId) throw new Error('البيع الآجل يحتاج عميل');
+  if (requested < total) throw userError('الدفع أقل من الإجمالي', 'The payment is less than the total');
+  if (reqPayments.some((p) => p.method === 'credit') && !custId) throw userError('البيع الآجل يحتاج عميل', 'A credit sale needs a customer');
 
   const shift = sale.shift_id || openShift(db, sale.branch_id)?.id || null;
   const ts = now();
@@ -221,21 +221,21 @@ export function checkout(db, { tenant, saleId, payments = [], userId = null, cus
     const amt = Math.min(Math.round(Number(p.amountCents)), remaining);
     if (p.method === 'gift') {
       const taken = redeemGiftCard(db, { tenantId: tenant.id, code: p.reference, amountCents: amt });
-      if (taken < amt) throw new Error('رصيد الكارت أقل من المبلغ');
+      if (taken < amt) throw userError('رصيد الكارت أقل من المبلغ', 'The card balance is less than the amount');
     }
     if (p.method === 'credit') {
       const cust = customer(db, tenant.id, custId);
       if (!cust) throw new Error('customer not found');
       const bal = customerBalance(db, custId);
       if (cust.credit_limit_cents > 0 && bal + amt > cust.credit_limit_cents) {
-        throw new Error(`تجاوز حد الائتمان للعميل ${cust.name}`);
+        throw userError(`تجاوز حد الائتمان للعميل ${cust.name}`, `This takes ${cust.name} over their credit limit`);
       }
-      if (cust.credit_limit_cents === 0) throw new Error(`العميل ${cust.name} ليس له حد ائتمان`);
+      if (cust.credit_limit_cents === 0) throw userError(`العميل ${cust.name} ليس له حد ائتمان`, `${cust.name} has no credit limit set`);
     }
     applied.push({ method: p.method, amountCents: amt, reference: p.reference || '' });
     remaining -= amt;
   }
-  if (remaining > 0) throw new Error('الدفع أقل من الإجمالي');
+  if (remaining > 0) throw userError('الدفع أقل من الإجمالي', 'The payment is less than the total');
   if (reqPayments.length && requested > total) {
     const last = reqPayments[reqPayments.length - 1];
     if (last.method === 'cash') change = requested - total;
@@ -275,16 +275,17 @@ export function checkout(db, { tenant, saleId, payments = [], userId = null, cus
 export function splitSale(db, { tenant, saleId, lineIds = [], userId = null }) {
   const sale = db.get('SELECT * FROM sales WHERE id = ? AND tenant_id = ?', saleId, tenant.id);
   if (!sale) throw new Error('sale not found');
-  if (sale.status !== 'open') throw new Error('تقسيم الفاتورة للطلبات المفتوحة بس');
+  if (sale.status !== 'open') throw userError('تقسيم الفاتورة للطلبات المفتوحة بس', 'Only an open bill can be split');
   const ids = lineIds.map(Number).filter(Boolean);
-  if (!ids.length) throw new Error('اختار الأصناف اللي هتتقس');
+  if (!ids.length) throw userError('اختار الأصناف اللي هتتقس', 'Choose the items to split');
   const lines = db.all('SELECT * FROM sale_lines WHERE sale_id = ?', saleId).filter((l) => ids.includes(l.id));
-  if (!lines.length) throw new Error('الأصناف مش في الطلب');
-  if (lines.length === db.all('SELECT * FROM sale_lines WHERE sale_id = ?', saleId).length) throw new Error('مش ممكن تنقل كل الأصناف');
+  if (!lines.length) throw userError('الأصناف مش في الطلب', 'Those items are not on this bill');
+  if (lines.length === db.all('SELECT * FROM sale_lines WHERE sale_id = ?', saleId).length) throw userError('مش ممكن تنقل كل الأصناف', 'You cannot move every item out of the bill');
   return db.tx(() => {
     const newId = createOrder(db, {
       tenant, branchId: sale.branch_id, channel: sale.channel, tableId: null, customerId: sale.customer_id,
-      userId, note: `تقسيم من ${sale.number}`, riderName: sale.rider_name, deliveryAddress: sale.delivery_address,
+      // i18n-exempt: a note stored on the split bill
+        userId, note: `تقسيم من ${sale.number}`, riderName: sale.rider_name, deliveryAddress: sale.delivery_address,
     });
     db.run(`UPDATE sale_lines SET sale_id = ? WHERE id IN (${ids.map(() => '?').join(',')})`, newId, ...ids);
     recalc(db, tenant, saleId);
@@ -338,15 +339,16 @@ export function setLineSeat(db, { saleId, lineId, seat }) {
 export function splitBySeat(db, { tenant, saleId, userId = null }) {
   const sale = db.get('SELECT * FROM sales WHERE id = ? AND tenant_id = ?', saleId, tenant.id);
   if (!sale) throw new Error('sale not found');
-  if (sale.status !== 'open') throw new Error('تقسيم الفاتورة للطلبات المفتوحة بس');
+  if (sale.status !== 'open') throw userError('تقسيم الفاتورة للطلبات المفتوحة بس', 'Only an open bill can be split');
   const lines = db.all('SELECT * FROM sale_lines WHERE sale_id = ?', saleId);
   const seats = [...new Set(lines.map((l) => l.seat || 1))].sort((a, b) => a - b);
-  if (seats.length < 2) throw new Error('مفيش أكتر من مقعد في الطلب — ظبط المقاعد الأول');
+  if (seats.length < 2) throw userError('مفيش أكتر من مقعد في الطلب — ظبط المقاعد الأول', 'The bill has no second seat; set the seats first');
   return db.tx(() => {
     const created = [];
     for (const seat of seats.slice(1)) {
       const newId = createOrder(db, {
         tenant, branchId: sale.branch_id, channel: sale.channel, customerId: sale.customer_id,
+        // i18n-exempt: a note stored on the split bill
         userId, note: `مقعد ${seat} — تقسيم من ${sale.number}`,
       });
       db.run('UPDATE sale_lines SET sale_id = ? WHERE sale_id = ? AND seat = ?', newId, saleId, seat);
@@ -363,7 +365,7 @@ export function moveLine(db, { tenant, saleId, lineId, targetSaleId }) {
   const line = db.get('SELECT * FROM sale_lines WHERE id = ? AND sale_id = ?', lineId, saleId);
   const target = db.get('SELECT * FROM sales WHERE id = ? AND tenant_id = ?', targetSaleId, tenant.id);
   if (!line || !target) throw new Error('not found');
-  if (target.status !== 'open') throw new Error('الطلب الهدف مقفول');
+  if (target.status !== 'open') throw userError('الطلب الهدف مقفول', 'The target bill is closed');
   return db.tx(() => {
     db.run('UPDATE sale_lines SET sale_id = ? WHERE id = ?', targetSaleId, lineId);
     recalc(db, tenant, saleId);
@@ -376,7 +378,7 @@ export function voidOrder(db, { tenant, saleId, reason = '', userId = null }) {
   const sale = db.get('SELECT * FROM sales WHERE id = ? AND tenant_id = ?', saleId, tenant.id);
   if (!sale) throw new Error('sale not found');
   if (sale.status === 'void') return true;
-  if (sale.paid_cents > 0) throw new Error('الطلب مدفوع: استخدم المرتجع بدل الإلغاء');
+  if (sale.paid_cents > 0) throw userError('الطلب مدفوع: استخدم المرتجع بدل الإلغاء', 'This bill is paid; use a return instead of a void');
   return db.tx(() => {
     db.run("UPDATE sales SET status='void', void_reason=?, voided_by=?, closed_at=? WHERE id=?", reason, userId, now(), saleId);
     if (sale.table_id) db.run("UPDATE tables_ SET status='free' WHERE id = ?", sale.table_id);
@@ -393,7 +395,7 @@ export function returnedQty(db, saleLineId) {
 export function returnSale(db, { tenant, saleId, lines = [], restock = true, refundMethod = 'cash', reason = '', userId = null }) {
   const sale = db.get('SELECT * FROM sales WHERE id = ? AND tenant_id = ?', saleId, tenant.id);
   if (!sale) throw new Error('sale not found');
-  if (sale.status !== 'paid') throw new Error('يمكن عمل مرتجع للطلبات المدفوعة فقط');
+  if (sale.status !== 'paid') throw userError('يمكن عمل مرتجع للطلبات المدفوعة فقط', 'Only paid bills can be returned');
   const items = [];
   for (const l of lines) {
     const line = db.get('SELECT * FROM sale_lines WHERE id = ? AND sale_id = ?', l.saleLineId, saleId);
@@ -401,7 +403,7 @@ export function returnSale(db, { tenant, saleId, lines = [], restock = true, ref
     const q = parseQty(l.qty);
     if (q <= 0) continue;
     const already = returnedQty(db, line.id);
-    if (already + q > line.qty) throw new Error('الكمية المرتجعة أكبر من المبيعة');
+    if (already + q > line.qty) throw userError('الكمية المرتجعة أكبر من المبيعة', 'The returned quantity is more than was sold');
     items.push({ line, qty: q });
   }
   if (!items.length) throw new Error('no lines to return');
@@ -440,6 +442,7 @@ export function returnSale(db, { tenant, saleId, lines = [], restock = true, ref
     db.run(
       `INSERT INTO payments (tenant_id, sale_id, customer_id, method, amount_cents, reference, shift_id, user_id, business_date, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      // i18n-exempt: a ledger note stored with the refund
       tenant.id, saleId, sale.customer_id ?? null, refundMethod, -total, `مرتجع ${number}`, shift, userId, bd, ts,
     );
     if (refundMethod === 'credit' && sale.customer_id) {

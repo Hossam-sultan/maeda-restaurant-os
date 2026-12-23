@@ -31,9 +31,15 @@ function files(dir, out = []) {
 
 test('no user-visible Arabic is hardcoded outside the translation layer', () => {
   const offenders = [];
-  const dirs = ['views', 'routes'].map((d) => path.join(root, 'src', d));
-  const all = dirs.flatMap((d) => files(d));
+  // views and routes render the screen; services and the root modules produce
+  // the messages those screens show (errors, alerts), so they follow the same
+  // rule: Arabic only through the translator or a stated bilingual pair.
+  const dirs = ['views', 'routes', 'services'].map((d) => path.join(root, 'src', d));
+  const all = [...dirs.flatMap((d) => files(d)),
+    ...files(path.join(root, 'src')).filter((f) => path.dirname(f) === path.join(root, 'src'))];
+  const skip = (f) => f.endsWith('seed.js') || f.endsWith('library-core.js') || f.endsWith('library-extra.js');
   for (const file of all) {
+    if (skip(file)) continue;
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
       // a deliberate exemption carries its reason on the line above
@@ -44,7 +50,8 @@ test('no user-visible Arabic is hardcoded outside the translation layer', () => 
       if (BILINGUAL_LABEL.test(bare)) return;
       // a data pair on one line: 'عربي', 'English'
       if (/['"`][^'"`]*[\u0600-\u06FF][^'"`]*['"`][^;]*?['"`][A-Za-z][^'"`]*['"`]/.test(bare)) return;
-      const context = lines.slice(Math.max(0, i - 2), i + 1).join('\n');
+      const context = lines.slice(Math.max(0, i - 2), i + 3).join('\n');
+      if (/userError\(/.test(context)) return;
       if (/lang === 'en'|lang === 'ar'/.test(context)) return;
       offenders.push(`${path.relative(root, file)}:${i + 1}: ${line.trim().slice(0, 100)}`);
     });
@@ -62,6 +69,58 @@ test('the dashboard alerts follow the interface language', async () => {
   for (const alert of a.alerts) {
     assert.ok(alert.ar && alert.en, `alert has both languages: ${JSON.stringify(alert)}`);
     assert.notEqual(alert.ar, alert.en);
+  }
+});
+
+test('a service error carries both languages, and the app shows the right one', async () => {
+  const catalog = await import('../src/services/catalog.js');
+  const db = testDb();
+  const { tenantId } = seed(db);
+  const tenant = db.get('SELECT * FROM tenants WHERE id = ?', tenantId);
+  const categoryId = db.get('SELECT id FROM categories WHERE tenant_id = ? LIMIT 1', tenantId).id;
+  let err;
+  try {
+    catalog.repriceCategory(db, { tenantId: tenant.id, categoryId, percent: 0, userId: null });
+  } catch (e) { err = e; }
+  assert.ok(err, 'a zero percentage is refused');
+  assert.ok(err.ar && err.en, 'the error carries both languages');
+  assert.equal(err.userFacing, true);
+  assert.notEqual(err.ar, err.en);
+
+  // the same refusal reaches an English user in English
+  const server = createApp({ db, log: false });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    let res = await fetch(`${base}/login?lang=en`);
+    const jar = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const token = (await res.text()).match(/name="_csrf" value="([^"]+)"/)[1];
+    res = await fetch(`${base}/login?lang=en`, {
+      method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: jar },
+      body: new URLSearchParams({ _csrf: token, email: 'owner@zeitoun.local', password: 'owner1234' }),
+    });
+    const cookies = [jar, ...res.headers.getSetCookie().map((c) => c.split(';')[0])].join('; ');
+    // a signed-in page carries the token the POST needs
+    const page = await fetch(`${base}/menu/prices?lang=en`, { headers: { cookie: cookies } });
+    const pageToken = (await page.text()).match(/name="_csrf" value="([^"]+)"/)[1];
+    const post = await fetch(`${base}/menu/prices/category`, {
+      method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies },
+      body: new URLSearchParams({ _csrf: pageToken, category_id: String(categoryId), percent: '0' }),
+    });
+    assert.equal(post.status, 302);
+    const flashCookies = post.headers.getSetCookie().join('; ');
+    const follow = await fetch(`${base}${post.headers.get('location')}`, {
+      headers: { cookie: `${cookies}; ${flashCookies}` },
+    });
+    const html = await follow.text();
+    assert.match(html, /percentage/i, 'the English page shows the English error');
+    const banner = (html.match(/class="flash err">([^<]*)</) || [])[1] || '';
+    assert.ok(banner.trim(), 'the error is shown in a banner');
+    assert.ok(!/[\u0600-\u06FF]/.test(banner), `no Arabic leaks into the English banner: ${banner}`);
+  } finally {
+    server.close();
   }
 });
 

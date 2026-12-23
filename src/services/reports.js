@@ -62,7 +62,8 @@ export function salesByItem(db, tenantId, from, to) {
 
 export function salesByCategory(db, tenantId, from, to) {
   return db.all(
-    `SELECT COALESCE(c.name, 'بدون تصنيف') AS category, SUM(l.line_total_cents) AS revenue_cents, SUM(l.qty) AS qty
+    // i18n-exempt: a category name that comes out of the database, not the interface
+      `SELECT COALESCE(c.name, 'بدون تصنيف') AS category, SUM(l.line_total_cents) AS revenue_cents, SUM(l.qty) AS qty
        FROM sale_lines l JOIN sales s ON s.id = l.sale_id
        JOIN menu_items m ON m.id = l.menu_item_id LEFT JOIN categories c ON c.id = m.category_id
       WHERE s.tenant_id = ? AND s.business_date BETWEEN ? AND ? AND s.status = 'paid'

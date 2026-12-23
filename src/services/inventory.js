@@ -1,4 +1,4 @@
-import { now, localDate, parseQty } from '../util.js';
+import { now, localDate, parseQty, userError } from '../util.js';
 import { audit } from '../db.js';
 
 export function businessDate(tenant) {
@@ -98,7 +98,7 @@ export function createTransfer(db, { tenant, fromWarehouseId, toWarehouseId, lin
     const have = level(db, fromWarehouseId, l.stockItemId);
     if (have < parseQty(l.qty)) {
       const item = db.get('SELECT name FROM stock_items WHERE id = ?', l.stockItemId);
-      throw new Error(`الكمية غير كافية: ${item?.name ?? l.stockItemId} (متاح ${have})`);
+      throw userError(`الكمية غير كافية: ${item?.name ?? l.stockItemId} (متاح ${have})`, `Not enough stock: ${item?.name ?? l.stockItemId} (${have} available)`);
     }
   }
   const from = db.get('SELECT * FROM warehouses WHERE id = ?', fromWarehouseId);
@@ -166,6 +166,7 @@ export function countStock(db, { tenant, warehouseId, lines, note = '', userId =
       if (diff !== 0) {
         addMove(db, {
           tenantId: tenant.id, branchId: wh.branch_id, warehouseId, stockItemId: l.stockItemId,
+          // i18n-exempt: the default note stored on a count movement, not interface text
           qty: diff, kind: 'count', refType: 'count', refId: id, note: note || 'جرد', userId, tenant,
         });
       }
